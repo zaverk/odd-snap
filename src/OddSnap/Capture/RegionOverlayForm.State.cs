@@ -43,8 +43,14 @@ public sealed partial class RegionOverlayForm
     }
 
     private bool IsVerticalDock => CaptureDockSide is CaptureDockSide.Left or CaptureDockSide.Right;
-    private bool IsBottomDock => CaptureDockSide == CaptureDockSide.Bottom;
-    private bool IsRightDock => CaptureDockSide == CaptureDockSide.Right;
+    // Only used to decide which way popups open from the toolbar. While a selection is
+    // being edited the toolbar follows the selection, so popups open toward the free side.
+    private bool IsBottomDock => _regionEditing
+        ? RegionEditPopupsOpenBefore(vertical: false)
+        : CaptureDockSide == CaptureDockSide.Bottom;
+    private bool IsRightDock => _regionEditing
+        ? RegionEditPopupsOpenBefore(vertical: true)
+        : CaptureDockSide == CaptureDockSide.Right;
 
     public void SetEnabledTools(List<string>? enabledIds)
     {

@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "Dine opsætningsvalg blev ikke gemt. De tidligere gemte indstillinger blev gendannet. Bliv på dette trin, og prøv igen, eller afslut opsætningen senere fra Indstillinger.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "Zoom markørområdet under markering",
-  "Zoom the cursor area during selection.": "Zoom markørområdet under markering."
+  "Zoom the cursor area during selection.": "Zoom markørområdet under markering.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
 }

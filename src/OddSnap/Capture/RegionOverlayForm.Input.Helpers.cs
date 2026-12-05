@@ -134,10 +134,16 @@ public sealed partial class RegionOverlayForm
 
         ResetSelectionDragMoveQueue();
         _isSelecting = false;
-        _hasSelection = false;
         _hasDragged = false;
-        _selectionRect = Rectangle.Empty;
-        _lastSelectionRect = Rectangle.Empty;
+        // A selection being edited outlives tool switches, undo and redo; only a drag on it stops.
+        _isRegionAdjusting = false;
+        _regionAdjustHandle = Helpers.SelectionEditGeometry.None;
+        if (!_regionEditing)
+        {
+            _hasSelection = false;
+            _selectionRect = Rectangle.Empty;
+            _lastSelectionRect = Rectangle.Empty;
+        }
         _selectionEnd = Point.Empty;
         _freeformPoints.Clear();
         _clickAutoDetectRect = Rectangle.Empty;
@@ -187,6 +193,12 @@ public sealed partial class RegionOverlayForm
     private void SetMode(CaptureMode m, string? toolId = null)
     {
         if (_isTyping) CommitText();
+        // OCR / scan / sticker / upscale picked while editing a selection run on it at once.
+        if (TryRunCaptureToolOnEditedRegion(m))
+            return;
+        bool keepRegion = _regionEditing && KeepsEditedRegion(m);
+        if (_regionEditing && !keepRegion)
+            ExitRegionEditing();
         CancelActivePointerInteraction();
         bool wasEmoji = _mode == CaptureMode.Emoji && _emojiPickerOpen;
         if (_flyoutOpen)
@@ -197,10 +209,13 @@ public sealed partial class RegionOverlayForm
         _emojiHovered = -1;
         _mode = m;
         _activeToolId = toolId ?? _visibleTools.FirstOrDefault(t => t.Mode == m)?.Id;
-        _hasSelection = false;
         _hasDragged = false;
-        _selectionRect = Rectangle.Empty;
-        _lastSelectionRect = Rectangle.Empty;
+        if (!keepRegion)
+        {
+            _hasSelection = false;
+            _selectionRect = Rectangle.Empty;
+            _lastSelectionRect = Rectangle.Empty;
+        }
         _freeformPoints.Clear();
         _autoDetectActive = false;
         _autoDetectRect = Rectangle.Empty;

@@ -1,3 +1,4 @@
+- After you draw a selection it stays open: drag its handles to resize it, drag inside to move it, annotate it with the toolbar that docks next to it, and press Enter, the check button or double-click to capture. Turn off Edit selection before capturing in Capture settings to capture immediately.
 - HDR screenshots use the monitor's Windows SDR brightness setting to correct washed-out captures in apps such as Discord (#93).
 - Portable copies keep settings, screenshots and history alongside the app and preserve an installed copy's startup entry and shortcut.
 - Enable Fast capture in Capture settings to keep the overlay ready between screenshots. The default releases capture resources while idle.

@@ -64,6 +64,9 @@ public sealed partial class RegionOverlayForm
 
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
+        // Edited selection: dim everything that will not be captured.
+        PaintRegionEditDim(g);
+
         // Live tool previews (active drawing in progress)
         PaintAnnotations(g);
 
@@ -107,7 +110,12 @@ public sealed partial class RegionOverlayForm
         }
 
         // Selection borders (on top of everything)
-        switch (_mode)
+        if (_regionEditing)
+        {
+            PaintRegionEditChrome(g);
+            _lastSelectionRect = _selectionRect;
+        }
+        else switch (_mode)
         {
             case CaptureMode.Rectangle when _isSelecting && _hasSelection:
             case CaptureMode.Center when _isSelecting && _hasSelection:

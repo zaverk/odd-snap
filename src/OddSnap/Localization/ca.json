@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "Les teves eleccions de configuració no s'han desat. S'ha restaurat la configuració desada anterior. Roman en aquest pas i torna-ho a provar, o acaba la configuració més tard des de Configuració.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "Amplia l'àrea del cursor durant la selecció",
-  "Zoom the cursor area during selection.": "Amplia l'àrea del cursor durant la selecció."
+  "Zoom the cursor area during selection.": "Amplia l'àrea del cursor durant la selecció.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
 }

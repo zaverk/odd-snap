@@ -32,7 +32,7 @@ public sealed partial class RegionOverlayForm : Form
     private ToolDef[] _flyoutTools = Array.Empty<ToolDef>();
     private List<string>? _toolbarToolOrderIds;
     private List<string>? _toolbarPinnedToolIds;
-    private int BtnCount => _mainBarTools.Length + (_flyoutTools.Length > 0 ? 1 : 0) + 2; // +more +color +close
+    private int BtnCount => _mainBarTools.Length + (_flyoutTools.Length > 0 ? 1 : 0) + (_regionEditing ? 1 : 0) + 2; // +more +confirm +color +close
     private int ColorButtonIndex => BtnCount - 2;
     private int _moreButtonIndex = -1; // index of "..." button in _toolbarButtons
     private Rectangle[] _toolbarButtons = Array.Empty<Rectangle>();
@@ -506,6 +506,9 @@ public sealed partial class RegionOverlayForm : Form
             cursorScreenPoint,
             _toolbarAnchorArea,
             screenWorkingAreas);
+        bool anchorToSelection = _regionEditing && !_selectionRect.IsEmpty;
+        if (anchorToSelection)
+            _toolbarAnchorArea = GetRegionEditScreenArea(screenWorkingAreas);
         Rectangle screenBounds = _toolbarAnchorArea.IsEmpty ? _virtualBounds : _toolbarAnchorArea;
 
         BuildToolbarToolSplit(screenBounds, buttonSize, buttonSpacing, pad);
@@ -543,6 +546,14 @@ public sealed partial class RegionOverlayForm : Form
         {
             _moreButtonIndex = -1;
         }
+        if (_regionEditing)
+        {
+            _toolbarIcons[idx] = "check";
+            _toolbarLabels[idx] = LocalizationService.Translate("Capture (Enter)");
+            _toolbarToolIds[idx] = "confirm";
+            _toolbarModes[idx] = null;
+            idx++;
+        }
         _toolbarIcons[idx] = "color";
         _toolbarLabels[idx] = LocalizationService.Translate("Color");
         _toolbarToolIds[idx] = "color";
@@ -553,13 +564,25 @@ public sealed partial class RegionOverlayForm : Form
         _toolbarToolIds[idx] = "close";
         _toolbarModes[idx] = null;
 
-        _toolbarRect = ToolbarLayout.GetToolbarRect(
-            _virtualBounds,
-            screenBounds,
-            w,
-            h,
-            CaptureDockSide,
-            UiChrome.ScaledToolbarTopMargin);
+        _toolbarRect = anchorToSelection
+            ? SelectionEditGeometry.GetAnchoredToolbarRect(
+                _selectionRect,
+                new Rectangle(
+                    screenBounds.X - _virtualBounds.X,
+                    screenBounds.Y - _virtualBounds.Y,
+                    screenBounds.Width,
+                    screenBounds.Height),
+                w,
+                h,
+                IsVerticalDock,
+                UiChrome.ScaleInt(8))
+            : ToolbarLayout.GetToolbarRect(
+                _virtualBounds,
+                screenBounds,
+                w,
+                h,
+                CaptureDockSide,
+                UiChrome.ScaledToolbarTopMargin);
         int cx = _toolbarRect.X + pad;
         int cy = _toolbarRect.Y + pad;
         for (int i = 0; i < BtnCount; i++)
@@ -600,7 +623,7 @@ public sealed partial class RegionOverlayForm : Form
         while (mainBarTools.Count > 1)
         {
             bool hasMore = flyoutTools.Count > 0;
-            int buttonCount = mainBarTools.Count + (hasMore ? 1 : 0) + 2;
+            int buttonCount = mainBarTools.Count + (hasMore ? 1 : 0) + (_regionEditing ? 1 : 0) + 2;
             var separators = GetToolbarSeparatorIndices(mainBarTools, hasMore);
             int span = GetToolbarPrimarySpan(buttonCount, separators.Length, buttonSize, buttonSpacing, pad);
             if (span <= availablePrimarySpan)

@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "설정 선택 사항이 저장되지 않았습니다. 이전에 저장된 설정이 복원되었습니다. 이 단계에 머물러 다시 시도하거나 나중에 설정에서 구성을 완료하세요.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "선택하는 동안 커서 영역 확대",
-  "Zoom the cursor area during selection.": "선택하는 동안 커서 영역을 확대합니다."
+  "Zoom the cursor area during selection.": "선택하는 동안 커서 영역을 확대합니다.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
 }

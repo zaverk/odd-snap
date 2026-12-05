@@ -142,6 +142,7 @@ public partial class SettingsWindow
         SelectUiScale(s.UiScale);
         OcrAutoCopyCheck.IsChecked = s.OcrAutoCopyToClipboard;
         CrosshairGuidesCheck.IsChecked = s.ShowCrosshairGuides;
+        EditSelectionBeforeCaptureCheck.IsChecked = s.EditSelectionBeforeCapture;
         ShowCaptureMagnifierCheck.IsChecked = s.ShowCaptureMagnifier;
         OverlayAllMonitorsCheck.IsChecked = s.OverlayCaptureAllMonitors;
         HdrCaptureCompatibleModeCheck.IsChecked = s.HdrCaptureCompatibleMode;

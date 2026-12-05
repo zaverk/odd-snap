@@ -21,6 +21,7 @@ public sealed partial class RegionOverlayForm
         {
             CloseCaptureMagnifier();
             if (btn == BtnCount - 1) { Cancel(); return; }     // close
+            if (btn == ConfirmButtonIndex) { ConfirmRegionEditing(); return; } // capture the edited selection
             if (btn == ColorButtonIndex) { ToggleColorPicker(); return; } // color dot
             if (_moreButtonIndex >= 0 && btn == _moreButtonIndex)
             {
@@ -197,6 +198,10 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
+        // Edited selection: its handles (and, with the selection tool, its inside) resize / move it.
+        if (TryBeginRegionAdjust(e.Location))
+            return;
+
         // In Text mode, check if clicking on an existing committed text to re-edit
         if (_mode == CaptureMode.Text)
         {
@@ -272,6 +277,8 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Scan:
             case CaptureMode.Sticker:
             case CaptureMode.Upscale:
+                // Clicking outside the edited selection starts a new one.
+                ExitRegionEditing();
                 HideToolbarForCaptureTool();
                 var previousSelectionRect = _selectionRect;
                 var previousAutoDetectRect = _autoDetectRect;

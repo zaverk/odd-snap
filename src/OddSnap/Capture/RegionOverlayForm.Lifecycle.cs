@@ -221,6 +221,10 @@ public sealed partial class RegionOverlayForm
 
     private bool UpdateToolbarAnchorForClientPoint(Point clientPoint)
     {
+        // While a selection is edited the toolbar stays on the selection's screen.
+        if (_regionEditing)
+            return false;
+
         var screenPoint = new Point(_virtualBounds.X + clientPoint.X, _virtualBounds.Y + clientPoint.Y);
         var resolved = ToolbarLayout.ResolveToolbarAnchorArea(
             _virtualBounds,

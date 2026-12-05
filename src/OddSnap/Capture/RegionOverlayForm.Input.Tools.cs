@@ -26,13 +26,23 @@ public sealed partial class RegionOverlayForm
             _mode = CaptureMode.Text;
             BeginEditingTextAnnotation(ta);
             Invalidate();
+            return;
         }
+        // Double-click inside the edited selection captures it.
+        if (_regionEditing && _mode == CaptureMode.Rectangle && _selectionRect.Contains(e.Location))
+            ConfirmRegionEditing();
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
         if (HandleColorPickerDrag(e.Location) || HandleTextStyleSliderDrag(e.Location))
             return;
+
+        if (_isRegionAdjusting)
+        {
+            UpdateRegionAdjust(e.Location);
+            return;
+        }
 
         if (_mode == CaptureMode.Freeform && _isSelecting)
         {
@@ -247,6 +257,8 @@ public sealed partial class RegionOverlayForm
             else if (IsOnActiveTextMoveFrame(e.Location)) target = Cursors.SizeAll;
             else target = Cursors.Default;
         }
+        else if (TryGetRegionEditCursor(e.Location, out var regionCursor))
+            target = regionCursor;
         else if (_mode == CaptureMode.Select)
         {
             int sh = GetSelectHandle(e.Location);
@@ -277,7 +289,7 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
-        if (ShowCaptureMagnifier && ToolDef.IsCaptureTool(_mode) && !_isSelecting && ShouldShowCaptureMagnifierAt(e.Location))
+        if (ShowCaptureMagnifier && ToolDef.IsCaptureTool(_mode) && !_isSelecting && !_regionEditing && ShouldShowCaptureMagnifierAt(e.Location))
             UpdateCaptureMagnifier(e.Location);
         else if (IsCaptureMagnifierOpen && (!ShowCaptureMagnifier || !ToolDef.IsCaptureTool(_mode) || IsPointInOverlayUi(e.Location)))
             CloseCaptureMagnifier();
@@ -290,6 +302,9 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Scan when !_isSelecting:
             case CaptureMode.Sticker when !_isSelecting:
             case CaptureMode.Upscale when !_isSelecting:
+                // No window highlight while a finished selection is being edited.
+                if (_regionEditing)
+                    break;
                 if (_mode == CaptureMode.Center)
                 {
                     var oldDetect = _autoDetectRect;
@@ -565,6 +580,7 @@ public sealed partial class RegionOverlayForm
     {
         if (e.Button != MouseButtons.Left) return;
         if (EndColorPickerDrag() || EndTextStyleSliderDrag()) return;
+        if (EndRegionAdjust()) return;
         if (_isSelecting && IsRegionSelectionDragMode(_mode))
         {
             _pendingSelectionMovePoint = e.Location;
@@ -724,6 +740,7 @@ public sealed partial class RegionOverlayForm
                     else if (isScan) ScanRegionSelected?.Invoke(clickRect);
                     else if (isSticker) StickerRegionSelected?.Invoke(clickRect);
                     else if (isUpscale) UpscaleRegionSelected?.Invoke(clickRect);
+                    else if (EditSelectionBeforeCapture) EnterRegionEditing(clickRect);
                     else RegionSelected?.Invoke(clickRect);
                 }
                 else if (_selectionRect.Width > 2 && _selectionRect.Height > 2)
@@ -734,9 +751,10 @@ public sealed partial class RegionOverlayForm
                     else if (isScan) ScanRegionSelected?.Invoke(_selectionRect);
                     else if (isSticker) StickerRegionSelected?.Invoke(_selectionRect);
                     else if (isUpscale) UpscaleRegionSelected?.Invoke(_selectionRect);
+                    else if (EditSelectionBeforeCapture) EnterRegionEditing(_selectionRect);
                     else RegionSelected?.Invoke(_selectionRect);
                 }
-                else { _hasSelection = false; Invalidate(); }
+                else { _hasSelection = false; Invalidate(); QueueToolbarReady(); }
                 break;
             case CaptureMode.Freeform when _isSelecting:
                 _isSelecting = false;

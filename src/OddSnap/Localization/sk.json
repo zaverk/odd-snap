@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "Vaše voľby nastavenia neboli uložené. Predchádzajúce uložené nastavenia boli obnovené. Zostaňte na tomto kroku a skúste znova alebo nastavenie dokončite neskôr v Nastaveniach.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "Priblížiť oblasť kurzora počas výberu",
-  "Zoom the cursor area during selection.": "Priblížiť oblasť kurzora počas výberu."
+  "Zoom the cursor area during selection.": "Priblížiť oblasť kurzora počas výberu.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
 }

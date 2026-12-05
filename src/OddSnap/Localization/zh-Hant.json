@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "你的設置選擇未保存。已恢復之前保存的設置。請停留在當前步驟後重試，或稍後從設置中完成配置。",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "選擇時放大鼠標指針區域",
-  "Zoom the cursor area during selection.": "選擇時放大鼠標指針區域。"
+  "Zoom the cursor area during selection.": "選擇時放大鼠標指針區域。",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
 }

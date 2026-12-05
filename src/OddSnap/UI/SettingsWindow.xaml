@@ -778,6 +778,26 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <Border Style="{StaticResource SettingIconFrame}">
+                                    <TextBlock Text="&#xE70F;" Style="{StaticResource SettingIconGlyph}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="Edit selection before capturing" Style="{StaticResource SettingTitle}"/>
+                                    <TextBlock Text="Keep the selection open to resize, move and annotate it. Press Enter to capture." Style="{StaticResource SettingDescription}"/>
+                                </StackPanel>
+                                <ui:ToggleSwitch x:Name="EditSelectionBeforeCaptureCheck" Grid.Column="2" OffContent="Off" OnContent="On" LabelPosition="Left" FontSize="13" VerticalAlignment="Center"
+                                          ToolTip="Edit selection before capturing"
+                                          AutomationProperties.Name="Edit selection before capturing"
+                                          Checked="EditSelectionBeforeCaptureCheck_Changed" Unchecked="EditSelectionBeforeCaptureCheck_Changed"/>
+                            </Grid>
+                            </Border>
+                            <Border Style="{StaticResource SettingCard}">
+                                <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource SettingIconFrame}">
                                     <TextBlock Text="&#xE721;" Style="{StaticResource SettingIconGlyph}"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">

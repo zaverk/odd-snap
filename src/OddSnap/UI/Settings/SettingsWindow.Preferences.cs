@@ -282,6 +282,21 @@ public partial class SettingsWindow
             value => CrosshairGuidesCheck.IsChecked = value);
     }
 
+    private void EditSelectionBeforeCaptureCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressCaptureSavePreferenceChange) return;
+
+        var previous = _settingsService.Settings.EditSelectionBeforeCapture;
+        var selected = EditSelectionBeforeCaptureCheck.IsChecked == true;
+        UpdateCaptureSavePreference(
+            "settings.edit-selection-before-capture",
+            "Edit selection before capturing",
+            previous,
+            selected,
+            value => _settingsService.Settings.EditSelectionBeforeCapture = value,
+            value => EditSelectionBeforeCaptureCheck.IsChecked = value);
+    }
+
     private void ShowCaptureMagnifierCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _suppressCaptureSavePreferenceChange) return;

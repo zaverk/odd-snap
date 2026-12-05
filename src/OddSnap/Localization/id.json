@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "Pilihan penyiapan Anda tidak disimpan. Pengaturan tersimpan sebelumnya dipulihkan. Tetap di langkah ini dan coba lagi, atau selesaikan penyiapan nanti dari Pengaturan.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "Perbesar area kursor saat memilih",
-  "Zoom the cursor area during selection.": "Perbesar area kursor saat memilih."
+  "Zoom the cursor area during selection.": "Perbesar area kursor saat memilih.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
 }

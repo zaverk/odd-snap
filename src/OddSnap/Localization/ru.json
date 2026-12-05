@@ -2163,5 +2163,8 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "Ваши параметры настройки не сохранены. Восстановлены предыдущие сохранённые настройки. Останьтесь на этом шаге и повторите попытку или завершите настройку позже из Настроек.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "Увеличивать область курсора при выделении",
-  "Zoom the cursor area during selection.": "Увеличивать область курсора при выделении."
+  "Zoom the cursor area during selection.": "Увеличивать область курсора при выделении.",
+  "Capture (Enter)": "Захватить (Enter)",
+  "Edit selection before capturing": "Редактировать выделение перед захватом",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Выделение остаётся открытым: его можно двигать, менять размер и рисовать на нём. Enter — сделать снимок."
 }
