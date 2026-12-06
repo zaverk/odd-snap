@@ -21,6 +21,7 @@ public sealed partial class RegionOverlayForm
         {
             CloseCaptureMagnifier();
             if (btn == BtnCount - 1) { Cancel(); return; }     // close
+            if (btn == ConfirmButtonIndex) { ConfirmRegionEditing(); return; } // capture the edited selection
             if (btn == ColorButtonIndex) { ToggleColorPicker(); return; } // color dot
             if (_moreButtonIndex >= 0 && btn == _moreButtonIndex)
             {
@@ -197,6 +198,10 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
+        // Edited selection: its handles (and, with the selection tool, its inside) resize / move it.
+        if (TryBeginRegionAdjust(e.Location))
+            return;
+
         // In Text mode, check if clicking on an existing committed text to re-edit
         if (_mode == CaptureMode.Text)
         {
@@ -272,6 +277,8 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Scan:
             case CaptureMode.Sticker:
             case CaptureMode.Upscale:
+                // Clicking outside the edited selection starts a new one.
+                ExitRegionEditing();
                 HideToolbarForCaptureTool();
                 var previousSelectionRect = _selectionRect;
                 var previousAutoDetectRect = _autoDetectRect;
@@ -344,11 +351,8 @@ public sealed partial class RegionOverlayForm
                 break;
             case CaptureMode.Magnifier:
                 HideToolbarForCaptureTool();
-                // Place a persistent magnifier at click point
-                int srcSz = 40;
-                int sx2 = Math.Clamp(e.Location.X - srcSz / 2, 0, _bmpW - srcSz);
-                int sy2 = Math.Clamp(e.Location.Y - srcSz / 2, 0, _bmpH - srcSz);
-                AddAnnotation(new MagnifierAnnotation(e.Location, new Rectangle(sx2, sy2, srcSz, srcSz)));
+                // Place a persistent magnifier at click point, enlarging the area its preview framed
+                AddAnnotation(new MagnifierAnnotation(e.Location, GetMagnifierSourceRect(e.Location)));
                 Invalidate(InflateForRepaint(GetMagnifierPreviewRect(e.Location)));
                 break;
             case CaptureMode.Draw:

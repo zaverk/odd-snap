@@ -34,6 +34,15 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
+        // Editing a selection: Enter captures it (text entry handles its own Enter).
+        if (e.KeyCode == Keys.Enter && _regionEditing && !_isTyping)
+        {
+            e.SuppressKeyPress = true;
+            e.Handled = true;
+            ConfirmRegionEditing();
+            return;
+        }
+
         // Editing an image: Enter saves it (text entry handles its own Enter).
         if (e.KeyCode == Keys.Enter && !EditorBounds.IsEmpty && !_isTyping)
         {

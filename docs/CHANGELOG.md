@@ -1,3 +1,8 @@
+- Turn on Turn off notifications in Notifications settings to hide every toast, screenshot previews included. Error messages still appear.
+- Arrows, curved arrows, drawing, lines, rectangles and circles have adjustable widths: scroll over the screen while the tool is active, or drag the width slider in the color popup. Each tool remembers its width.
+- Hold Alt while drawing a rectangle or circle to fill it.
+- The magnifier tool frames the area it will enlarge before you click. Scroll to make the area larger or smaller.
+- After you draw a selection it stays open: drag its handles to resize it, drag inside to move it, annotate it with the toolbar that docks next to it, and press Enter, the check button or double-click to capture. Turn off Edit selection before capturing in Capture settings to capture immediately.
 - HDR screenshots use the monitor's Windows SDR brightness setting to correct washed-out captures in apps such as Discord (#93).
 - Portable copies keep settings, screenshots and history alongside the app and preserve an installed copy's startup entry and shortcut.
 - Enable Fast capture in Capture settings to keep the overlay ready between screenshots. The default releases capture resources while idle.

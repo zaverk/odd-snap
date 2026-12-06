@@ -491,6 +491,7 @@ public partial class App
                 _settingsService!.Settings.CenterSelectionAspectRatio)
             {
                 ShowCrosshairGuides = _settingsService!.Settings.ShowCrosshairGuides,
+                EditSelectionBeforeCapture = _settingsService.Settings.EditSelectionBeforeCapture,
                 DetectWindows = !isEditor && _settingsService.Settings.DetectWindows,
                 EditorBounds = editorRect,
                 ShowCaptureMagnifier = _settingsService.Settings.ShowCaptureMagnifier,

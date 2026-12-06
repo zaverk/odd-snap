@@ -48,6 +48,14 @@ public sealed partial class RegionOverlayForm
             var hotkey = GetCachedToolHotkey(tool.Id);
             if (hotkey.Key != 0)
                 text += $"  ({HotkeyFormatter.Format(hotkey.Modifiers, hotkey.Key)})";
+
+            // Usage hints for the adjustable tools.
+            if (tool.Id is "rectShape" or "circleShape")
+                text += "\n" + Services.LocalizationService.Translate("Hold Alt to fill. Scroll to change the width.");
+            else if (Models.StrokeWidthDefaults.ForTool(tool.Id) is not null)
+                text += "\n" + Services.LocalizationService.Translate("Scroll to change the width.");
+            else if (tool.Id == "magnifier")
+                text += "\n" + Services.LocalizationService.Translate("Scroll to change the magnified area.");
         }
 
         return text;

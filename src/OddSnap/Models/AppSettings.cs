@@ -226,6 +226,11 @@ public sealed class AppSettings
     public double UiScale { get; set; } = DefaultUiScale;
     public string InterfaceLanguage { get; set; } = "auto";
     public bool ShowCrosshairGuides { get; set; } // off by default
+    /// <summary>
+    /// After a rectangle selection, keep the overlay open so the selection can be resized,
+    /// moved and annotated; capture on Enter / the confirm button / a double-click.
+    /// </summary>
+    public bool EditSelectionBeforeCapture { get; set; } = true;
     public bool SettingsSidebarCompact { get; set; }
     public AnnotationPreferences Annotation { get; set; } = new();
     public bool ShowCursor { get; set; }
@@ -262,6 +267,8 @@ public sealed class AppSettings
     public Services.StickerSettings StickerUploadSettings { get; set; } = new();
     public Services.UpscaleSettings UpscaleUploadSettings { get; set; } = new();
 
+    /// <summary>Hide every toast (screenshot previews included) except error messages.</summary>
+    public bool DisableNotifications { get; set; }
     public double ToastDurationSeconds { get; set; } = 2.5;
     public bool ToastFadeOutEnabled { get; set; }
     public double ToastFadeOutSeconds { get; set; } = 1.0;

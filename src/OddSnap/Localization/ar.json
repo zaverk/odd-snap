@@ -2163,5 +2163,13 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "لم يتم حفظ اختيارات الإعداد. تمت استعادة الإعدادات المحفوظة السابقة. ابقَ في هذه الخطوة وحاول مرة أخرى، أو أكمل الإعداد لاحقًا من الإعدادات.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "تكبير منطقة المؤشر أثناء التحديد",
-  "Zoom the cursor area during selection.": "تكبير منطقة المؤشر أثناء التحديد."
+  "Zoom the cursor area during selection.": "تكبير منطقة المؤشر أثناء التحديد.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture.",
+  "Turn off notifications": "Turn off notifications",
+  "Hide all toasts, screenshot previews included. Errors are still shown.": "Hide all toasts, screenshot previews included. Errors are still shown.",
+  "Hold Alt to fill. Scroll to change the width.": "Hold Alt to fill. Scroll to change the width.",
+  "Scroll to change the width.": "Scroll to change the width.",
+  "Scroll to change the magnified area.": "Scroll to change the magnified area."
 }

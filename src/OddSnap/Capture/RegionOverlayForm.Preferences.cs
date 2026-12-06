@@ -44,6 +44,7 @@ public sealed partial class RegionOverlayForm
             _textStrokeWidth = Math.Clamp(strokeWidth, TextStyleDefaults.MinStrokeWidth, TextStyleDefaults.MaxStrokeWidth);
         if (prefs.TextBackgroundStyle is TextBackgroundStyle backgroundStyle && Enum.IsDefined(backgroundStyle))
             _textBackgroundStyle = backgroundStyle;
+        ApplyStrokeWidthPreferences(prefs.StrokeWidths);
     }
 
     public AnnotationPreferences GetAnnotationPreferences() => new()
@@ -60,6 +61,7 @@ public sealed partial class RegionOverlayForm
         TextBackgroundStyle = _textBackgroundStyle,
         SavedColors = _savedColors.Select(c => c.ToArgb()).ToList(),
         FavoriteFonts = _favoriteFonts.OrderBy(f => f, StringComparer.OrdinalIgnoreCase).ToList(),
+        StrokeWidths = GetStrokeWidthPreferences(),
     };
 
     private void SaveCurrentColor()

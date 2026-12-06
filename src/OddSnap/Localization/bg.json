@@ -2163,5 +2163,13 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "Вашите избори за настройка не бяха запазени. Възстановени са предишните запазени настройки. Останете на тази стъпка и опитайте отново или завършете настройката по-късно от Настройки.",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "Увеличаване на областта на курсора по време на селекция",
-  "Zoom the cursor area during selection.": "Увеличаване на областта на курсора по време на селекция."
+  "Zoom the cursor area during selection.": "Увеличаване на областта на курсора по време на селекция.",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture.",
+  "Turn off notifications": "Turn off notifications",
+  "Hide all toasts, screenshot previews included. Errors are still shown.": "Hide all toasts, screenshot previews included. Errors are still shown.",
+  "Hold Alt to fill. Scroll to change the width.": "Hold Alt to fill. Scroll to change the width.",
+  "Scroll to change the width.": "Scroll to change the width.",
+  "Scroll to change the magnified area.": "Scroll to change the magnified area."
 }

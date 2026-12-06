@@ -2163,5 +2163,13 @@
   "Your setup choices were not saved. Previous saved settings were restored. Stay on this step and try again, or finish setup later from Settings.": "आपके सेटअप विकल्प सहेजे नहीं गए। पिछली सहेजी गई सेटिंग्स बहाल कर दी गईं। इस चरण पर रहें और पुनः प्रयास करें, या बाद में Settings से सेटअप पूरा करें।",
   "yyyy-MM-dd HH:mm:ss.fff": "yyyy-MM-dd HH:mm:ss.fff",
   "Zoom the cursor area during selection": "चयन के दौरान कर्सर क्षेत्र ज़ूम करें",
-  "Zoom the cursor area during selection.": "चयन के दौरान कर्सर क्षेत्र ज़ूम करें।"
+  "Zoom the cursor area during selection.": "चयन के दौरान कर्सर क्षेत्र ज़ूम करें।",
+  "Capture (Enter)": "Capture (Enter)",
+  "Edit selection before capturing": "Edit selection before capturing",
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture.",
+  "Turn off notifications": "Turn off notifications",
+  "Hide all toasts, screenshot previews included. Errors are still shown.": "Hide all toasts, screenshot previews included. Errors are still shown.",
+  "Hold Alt to fill. Scroll to change the width.": "Hold Alt to fill. Scroll to change the width.",
+  "Scroll to change the width.": "Scroll to change the width.",
+  "Scroll to change the magnified area.": "Scroll to change the magnified area."
 }

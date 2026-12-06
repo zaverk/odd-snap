@@ -43,8 +43,14 @@ public sealed partial class RegionOverlayForm
     }
 
     private bool IsVerticalDock => CaptureDockSide is CaptureDockSide.Left or CaptureDockSide.Right;
-    private bool IsBottomDock => CaptureDockSide == CaptureDockSide.Bottom;
-    private bool IsRightDock => CaptureDockSide == CaptureDockSide.Right;
+    // Only used to decide which way popups open from the toolbar. While a selection is
+    // being edited the toolbar follows the selection, so popups open toward the free side.
+    private bool IsBottomDock => _regionEditing
+        ? RegionEditPopupsOpenBefore(vertical: false)
+        : CaptureDockSide == CaptureDockSide.Bottom;
+    private bool IsRightDock => _regionEditing
+        ? RegionEditPopupsOpenBefore(vertical: true)
+        : CaptureDockSide == CaptureDockSide.Right;
 
     public void SetEnabledTools(List<string>? enabledIds)
     {
@@ -351,15 +357,15 @@ public sealed partial class RegionOverlayForm
     /// <summary>Returns the bounding rectangle for any annotation type, for hit-testing.</summary>
     private static Rectangle GetAnnotationBounds(Annotation a) => a switch
     {
-        ArrowAnnotation arr => RectFromPoints(arr.From, arr.To, 8),
-        CurvedArrowAnnotation ca => BoundsOfPoints(ca.Points, 8),
-        LineAnnotation ln => RectFromPoints(ln.From, ln.To, 6),
+        ArrowAnnotation arr => RectFromPoints(arr.From, arr.To, Math.Max(8, GetArrowPaintPad(arr.Width))),
+        CurvedArrowAnnotation ca => BoundsOfPoints(ca.Points, Math.Max(8, GetArrowPaintPad(ca.Width))),
+        LineAnnotation ln => RectFromPoints(ln.From, ln.To, Math.Max(6, GetStrokePaintPad(ln.Width))),
         RulerAnnotation ru => GetRulerPaintBounds(ru.From, ru.To),
-        DrawStroke ds => BoundsOfPoints(ds.Points, 4),
+        DrawStroke ds => BoundsOfPoints(ds.Points, Math.Max(4, GetStrokePaintPad(ds.Width))),
         BlurRect br => br.Rect,
         HighlightAnnotation hl => hl.Rect,
-        RectShapeAnnotation rs => rs.Rect,
-        CircleShapeAnnotation cs => cs.Rect,
+        RectShapeAnnotation rs => Rectangle.Inflate(rs.Rect, (int)Math.Ceiling(rs.Width / 2f), (int)Math.Ceiling(rs.Width / 2f)),
+        CircleShapeAnnotation cs => Rectangle.Inflate(cs.Rect, (int)Math.Ceiling(cs.Width / 2f), (int)Math.Ceiling(cs.Width / 2f)),
         EraserFill ef => ef.Rect,
         StepNumberAnnotation sn => new Rectangle(sn.Pos.X - 14, sn.Pos.Y - 14, 28, 28),
         EmojiAnnotation em => new Rectangle(em.Pos.X, em.Pos.Y, (int)em.Size, (int)em.Size),

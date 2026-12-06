@@ -177,6 +177,7 @@ public partial class App
         ToastWindow.SetButtonLayout(settings.ToastButtons);
         ToastWindow.SetFadeOutBehavior(settings.ToastFadeOutEnabled, settings.ToastFadeOutSeconds);
         ToastWindow.SetClosePreviewAfterCopy(settings.ClosePreviewAfterCopy);
+        ToastWindow.SetNotificationsDisabled(settings.DisableNotifications);
         if (_historyService is not null) _historyService.RetentionPeriod = settings.HistoryRetention;
         SyncStartupRegistry(settings.StartWithWindows);
         _trayIcon?.RefreshLocalization();

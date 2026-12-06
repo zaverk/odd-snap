@@ -53,6 +53,11 @@ public partial class ToastWindow
 
     public static void SetClosePreviewAfterCopy(bool enabled) => _closePreviewAfterCopy = enabled;
 
+    private static volatile bool _notificationsDisabled;
+
+    /// <summary>When set, only error toasts are shown; everything else is skipped (sounds still play).</summary>
+    public static void SetNotificationsDisabled(bool disabled) => _notificationsDisabled = disabled;
+
     public static double GetDuration() => _durationSeconds;
 
     public static void Show(string title, string body = "", string? filePath = null)
@@ -67,6 +72,14 @@ public partial class ToastWindow
             && spec.InlinePreviewBitmap is null
             && !spec.SwatchColor.HasValue)
             return;
+
+        // Notifications turned off: keep the capture sound, skip the toast. Errors still show.
+        if (_notificationsDisabled && !spec.PlayErrorSound)
+        {
+            if (!spec.SuppressSound)
+                Services.SoundService.PlayCaptureSound();
+            return;
+        }
 
         if (!spec.SuppressSound)
         {

@@ -282,6 +282,21 @@ public partial class SettingsWindow
             value => CrosshairGuidesCheck.IsChecked = value);
     }
 
+    private void EditSelectionBeforeCaptureCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressCaptureSavePreferenceChange) return;
+
+        var previous = _settingsService.Settings.EditSelectionBeforeCapture;
+        var selected = EditSelectionBeforeCaptureCheck.IsChecked == true;
+        UpdateCaptureSavePreference(
+            "settings.edit-selection-before-capture",
+            "Edit selection before capturing",
+            previous,
+            selected,
+            value => _settingsService.Settings.EditSelectionBeforeCapture = value,
+            value => EditSelectionBeforeCaptureCheck.IsChecked = value);
+    }
+
     private void ShowCaptureMagnifierCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _suppressCaptureSavePreferenceChange) return;
@@ -481,6 +496,27 @@ public partial class SettingsWindow
             selected,
             value => _settingsService.Settings.ScrollingCaptureMode = value,
             value => ScrollingCaptureModeCombo.SelectedIndex = value == ScrollingCaptureMode.Manual ? 1 : 0);
+    }
+
+    private void DisableNotificationsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressToastPreferenceChange) return;
+
+        var previous = _settingsService.Settings.DisableNotifications;
+        var disabled = DisableNotificationsCheck.IsChecked == true;
+        UpdateToastPreference(
+            "settings.disable-notifications",
+            "Turn off notifications",
+            previous,
+            disabled,
+            value => _settingsService.Settings.DisableNotifications = value,
+            value => DisableNotificationsCheck.IsChecked = value,
+            value =>
+            {
+                ToastWindow.SetNotificationsDisabled(value);
+                if (value)
+                    ToastWindow.DismissCurrent();
+            });
     }
 
     private void ToastFadeOutCheck_Changed(object sender, RoutedEventArgs e)
