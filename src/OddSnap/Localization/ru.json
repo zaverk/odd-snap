@@ -2166,5 +2166,10 @@
   "Zoom the cursor area during selection.": "Увеличивать область курсора при выделении.",
   "Capture (Enter)": "Захватить (Enter)",
   "Edit selection before capturing": "Редактировать выделение перед захватом",
-  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Выделение остаётся открытым: его можно двигать, менять размер и рисовать на нём. Enter — сделать снимок."
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Выделение остаётся открытым: его можно двигать, менять размер и рисовать на нём. Enter — сделать снимок.",
+  "Turn off notifications": "Отключить уведомления",
+  "Hide all toasts, screenshot previews included. Errors are still shown.": "Скрывать все всплывающие уведомления, включая превью скриншотов. Ошибки всё равно показываются.",
+  "Hold Alt to fill. Scroll to change the width.": "Зажмите Alt, чтобы залить. Колесо мыши меняет толщину.",
+  "Scroll to change the width.": "Колесо мыши меняет толщину.",
+  "Scroll to change the magnified area.": "Колесо мыши меняет увеличиваемую область."
 }

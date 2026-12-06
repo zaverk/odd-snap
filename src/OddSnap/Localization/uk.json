@@ -2166,5 +2166,10 @@
   "Zoom the cursor area during selection.": "Збільшувати область курсора під час вибору.",
   "Capture (Enter)": "Захопити (Enter)",
   "Edit selection before capturing": "Редагувати виділення перед захопленням",
-  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Виділення лишається відкритим: його можна рухати, змінювати розмір і малювати на ньому. Enter — зробити знімок."
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Виділення лишається відкритим: його можна рухати, змінювати розмір і малювати на ньому. Enter — зробити знімок.",
+  "Turn off notifications": "Вимкнути сповіщення",
+  "Hide all toasts, screenshot previews included. Errors are still shown.": "Приховувати всі спливні сповіщення, зокрема прев'ю знімків. Помилки все одно показуються.",
+  "Hold Alt to fill. Scroll to change the width.": "Затисніть Alt, щоб залити. Коліщатко миші змінює товщину.",
+  "Scroll to change the width.": "Коліщатко миші змінює товщину.",
+  "Scroll to change the magnified area.": "Коліщатко миші змінює збільшувану область."
 }

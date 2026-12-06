@@ -89,6 +89,7 @@ public partial class App
         ToastWindow.SetButtonLayout(_settingsService.Settings.ToastButtons);
         ToastWindow.SetFadeOutBehavior(_settingsService.Settings.ToastFadeOutEnabled, _settingsService.Settings.ToastFadeOutSeconds);
         ToastWindow.SetClosePreviewAfterCopy(_settingsService.Settings.ClosePreviewAfterCopy);
+        ToastWindow.SetNotificationsDisabled(_settingsService.Settings.DisableNotifications);
         ScreenCapture.HdrCaptureCompatibleMode = _settingsService.Settings.HdrCaptureCompatibleMode;
 
         _idleTrimTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(10) };

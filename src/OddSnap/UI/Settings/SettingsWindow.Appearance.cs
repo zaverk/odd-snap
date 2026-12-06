@@ -177,6 +177,7 @@ public partial class SettingsWindow
         int durIdx = dur switch { 1.5 => 0, 2.0 => 1, 2.5 => 2, 3.0 => 3, 4.0 => 4, 5.0 => 5, _ => 2 };
         ToastDurationCombo.SelectedIndex = durIdx;
         ToastFadeOutCheck.IsChecked = s.ToastFadeOutEnabled;
+        DisableNotificationsCheck.IsChecked = s.DisableNotifications;
         double fadeDur = s.ToastFadeOutSeconds;
         int fadeDurIdx = fadeDur switch { 1.0 => 0, 2.0 => 1, 3.0 => 2, 5.0 => 3, _ => 2 };
         ToastFadeDurationCombo.SelectedIndex = fadeDurIdx;

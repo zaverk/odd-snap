@@ -19,4 +19,6 @@ public sealed class AnnotationPreferences
     // Red is the default color, so it starts out saved.
     public List<int> SavedColors { get; set; } = new() { unchecked((int)0xFFFF0000) };
     public List<string> FavoriteFonts { get; set; } = new();
+    /// <summary>Stroke width per tool id (draw, arrow, curvedArrow, line, rectShape, circleShape).</summary>
+    public Dictionary<string, float>? StrokeWidths { get; set; }
 }

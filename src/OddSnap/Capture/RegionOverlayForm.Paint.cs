@@ -157,6 +157,7 @@ public sealed partial class RegionOverlayForm
                 break;
         }
 
+        PaintStrokeWidthIndicator(g);
         DrawCrosshairGuides(g);
         DrawCaptureMagnifier(g);
 

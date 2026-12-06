@@ -47,17 +47,17 @@ public sealed partial class RegionOverlayForm
         {
             var pr = GetShapeRect(cursorPoint);
             if (pr.Width > 1 && pr.Height > 1)
-                SketchRenderer.DrawRectShape(g, pr, _toolColor, AnnotationStrokeShadow);
+                SketchRenderer.DrawRectShape(g, pr, _toolColor, AnnotationStrokeShadow, GetStrokeWidth("rectShape"), IsShapeFillModifierDown);
         }
         if (_mode == CaptureMode.CircleShape && _isCircleShapeDragging)
         {
             var pr = GetShapeRect(cursorPoint);
             if (pr.Width > 1 && pr.Height > 1)
-                SketchRenderer.DrawCircleShape(g, pr, _toolColor, AnnotationStrokeShadow);
+                SketchRenderer.DrawCircleShape(g, pr, _toolColor, AnnotationStrokeShadow, GetStrokeWidth("circleShape"), IsShapeFillModifierDown);
         }
         if (_mode == CaptureMode.Line && _isLineDragging)
         {
-            SketchRenderer.DrawLine(g, _lineStart, cursorPoint, _toolColor, _lineStart.GetHashCode(), AnnotationStrokeShadow);
+            SketchRenderer.DrawLine(g, _lineStart, cursorPoint, _toolColor, _lineStart.GetHashCode(), AnnotationStrokeShadow, GetStrokeWidth("line"));
         }
         if (_mode == CaptureMode.Ruler && _isRulerDragging)
         {
@@ -66,10 +66,10 @@ public sealed partial class RegionOverlayForm
         }
         if (_mode == CaptureMode.Arrow && _isArrowDragging)
         {
-            SketchRenderer.DrawArrow(g, _arrowStart, cursorPoint, _toolColor, _arrowStart.GetHashCode(), strokeShadow: AnnotationStrokeShadow);
+            SketchRenderer.DrawArrow(g, _arrowStart, cursorPoint, _toolColor, _arrowStart.GetHashCode(), strokeShadow: AnnotationStrokeShadow, width: GetStrokeWidth("arrow"));
         }
         if (_mode == CaptureMode.CurvedArrow && _isCurvedArrowDragging && _currentCurvedArrow is { Count: >= 2 })
-            SketchRenderer.DrawCurvedArrow(g, _currentCurvedArrow, _toolColor, 42, AnnotationStrokeShadow);
+            SketchRenderer.DrawCurvedArrow(g, _currentCurvedArrow, _toolColor, 42, AnnotationStrokeShadow, GetStrokeWidth("curvedArrow"));
         if (_mode == CaptureMode.Draw && _isSelecting && _currentStroke is { Count: >= 1 })
         {
             if ((ModifierKeys & Keys.Shift) != 0)
@@ -77,11 +77,11 @@ public sealed partial class RegionOverlayForm
                 var start = _currentStroke[0];
                 var end = GetConstrainedDrawPoint(cursorPoint);
                 if (start != end)
-                    SketchRenderer.DrawLine(g, start, end, _toolColor, start.GetHashCode(), AnnotationStrokeShadow);
+                    SketchRenderer.DrawLine(g, start, end, _toolColor, start.GetHashCode(), AnnotationStrokeShadow, GetStrokeWidth("draw"));
             }
             else if (_currentStroke.Count >= 2)
             {
-                SketchRenderer.DrawFreehandStroke(g, _currentStroke, _toolColor, 6f, AnnotationStrokeShadow);
+                SketchRenderer.DrawFreehandStroke(g, _currentStroke, _toolColor, GetStrokeWidth("draw"), AnnotationStrokeShadow);
             }
         }
 
@@ -165,6 +165,9 @@ public sealed partial class RegionOverlayForm
                 _selectedEmoji, _emojiPlaceSize, 0.6f);
         }
 
+        // Magnifier hover preview with the frame of the area it will enlarge
+        PaintMagnifierToolPreview(g, cursorPoint);
+
         PaintGlobalSnapGuides(g);
 
         if (_selectPreviewAnnotation is not null)
@@ -235,12 +238,14 @@ public sealed partial class RegionOverlayForm
             r = U(r, GetDrawPreviewBounds());
         if (_mode == CaptureMode.Emoji && _isPlacingEmoji)
             r = U(r, GetEmojiPreviewRect(cursorPoint));
+        if (ShouldShowMagnifierPreview(cursorPoint))
+            r = U(r, GetMagnifierPreviewRect(cursorPoint));
         if (_isTyping)
             r = U(r, InflateForRepaint(Rectangle.Round(GetActiveTextRect()), 16));
         if (_selectPreviewAnnotation is not null)
             r = U(r, GetAnnotationBounds(_selectPreviewAnnotation));
 
-        return r.Width > 0 && r.Height > 0 ? InflateForRepaint(r, 8) : Rectangle.Empty;
+        return r.Width > 0 && r.Height > 0 ? InflateForRepaint(r, Math.Max(8, CurrentStrokePaintPad())) : Rectangle.Empty;
     }
 
     private Point GetLiveAnnotationCursorPoint()

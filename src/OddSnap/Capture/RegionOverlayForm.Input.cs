@@ -351,11 +351,8 @@ public sealed partial class RegionOverlayForm
                 break;
             case CaptureMode.Magnifier:
                 HideToolbarForCaptureTool();
-                // Place a persistent magnifier at click point
-                int srcSz = 40;
-                int sx2 = Math.Clamp(e.Location.X - srcSz / 2, 0, _bmpW - srcSz);
-                int sy2 = Math.Clamp(e.Location.Y - srcSz / 2, 0, _bmpH - srcSz);
-                AddAnnotation(new MagnifierAnnotation(e.Location, new Rectangle(sx2, sy2, srcSz, srcSz)));
+                // Place a persistent magnifier at click point, enlarging the area its preview framed
+                AddAnnotation(new MagnifierAnnotation(e.Location, GetMagnifierSourceRect(e.Location)));
                 Invalidate(InflateForRepaint(GetMagnifierPreviewRect(e.Location)));
                 break;
             case CaptureMode.Draw:

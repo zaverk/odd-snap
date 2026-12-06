@@ -267,6 +267,8 @@ public sealed class AppSettings
     public Services.StickerSettings StickerUploadSettings { get; set; } = new();
     public Services.UpscaleSettings UpscaleUploadSettings { get; set; } = new();
 
+    /// <summary>Hide every toast (screenshot previews included) except error messages.</summary>
+    public bool DisableNotifications { get; set; }
     public double ToastDurationSeconds { get; set; } = 2.5;
     public bool ToastFadeOutEnabled { get; set; }
     public double ToastFadeOutSeconds { get; set; } = 1.0;

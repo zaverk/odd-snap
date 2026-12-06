@@ -498,6 +498,27 @@ public partial class SettingsWindow
             value => ScrollingCaptureModeCombo.SelectedIndex = value == ScrollingCaptureMode.Manual ? 1 : 0);
     }
 
+    private void DisableNotificationsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressToastPreferenceChange) return;
+
+        var previous = _settingsService.Settings.DisableNotifications;
+        var disabled = DisableNotificationsCheck.IsChecked == true;
+        UpdateToastPreference(
+            "settings.disable-notifications",
+            "Turn off notifications",
+            previous,
+            disabled,
+            value => _settingsService.Settings.DisableNotifications = value,
+            value => DisableNotificationsCheck.IsChecked = value,
+            value =>
+            {
+                ToastWindow.SetNotificationsDisabled(value);
+                if (value)
+                    ToastWindow.DismissCurrent();
+            });
+    }
+
     private void ToastFadeOutCheck_Changed(object sender, RoutedEventArgs e)
     {
         if (!IsLoaded || _suppressToastPreferenceChange) return;

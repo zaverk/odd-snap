@@ -324,8 +324,11 @@ public sealed partial class RegionOverlayForm
     {
         if (cursor == Point.Empty)
             return Rectangle.Empty;
-        const int srcSize = 40;
-        return GetMagnifierPaintBounds(cursor, new Rectangle(cursor.X - srcSize / 2, cursor.Y - srcSize / 2, srcSize, srcSize), ClientSize);
+        // The magnifier itself plus the frame around the area it enlarges.
+        var source = GetMagnifierSourceRect(cursor);
+        return Rectangle.Union(
+            GetMagnifierPaintBounds(cursor, source, ClientSize),
+            Rectangle.Inflate(source, 4, 4));
     }
 
     private Rectangle GetEmojiPreviewRect(Point cursor)

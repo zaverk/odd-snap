@@ -2166,5 +2166,10 @@
   "Zoom the cursor area during selection.": "선택하는 동안 커서 영역을 확대합니다.",
   "Capture (Enter)": "Capture (Enter)",
   "Edit selection before capturing": "Edit selection before capturing",
-  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture."
+  "Keep the selection open to resize, move and annotate it. Press Enter to capture.": "Keep the selection open to resize, move and annotate it. Press Enter to capture.",
+  "Turn off notifications": "Turn off notifications",
+  "Hide all toasts, screenshot previews included. Errors are still shown.": "Hide all toasts, screenshot previews included. Errors are still shown.",
+  "Hold Alt to fill. Scroll to change the width.": "Hold Alt to fill. Scroll to change the width.",
+  "Scroll to change the width.": "Scroll to change the width.",
+  "Scroll to change the magnified area.": "Scroll to change the magnified area."
 }
