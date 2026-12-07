@@ -52,6 +52,20 @@ jobs:
           -p:Version=${{ steps.version.outputs.version }}
           -o publish
 
+      - name: Bundle FFmpeg
+        shell: pwsh
+        run: |
+          # Video recording needs ffmpeg.exe next to OddSnap.exe; ship it so users never see "FFmpeg not found".
+          $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
+          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip
+          Expand-Archive -Path $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem $dir -Recurse -Filter ffmpeg.exe | Select-Object -First 1
+          if (-not $exe) { throw "ffmpeg.exe was not found in the downloaded archive." }
+          Copy-Item $exe.FullName publish/ffmpeg.exe -Force
+          & publish/ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          if ($LASTEXITCODE -ne 0) { throw "Bundled ffmpeg.exe does not run." }
+
       - name: Build Velopack package
         shell: pwsh
         run: |
