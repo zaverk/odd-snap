@@ -2184,5 +2184,22 @@
   "Upload last screenshot": "Загрузить последний скриншот",
   "Nothing to upload": "Нечего загружать",
   "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.": "Сначала сделайте скриншот. Для загрузки нужны сохранённые скриншоты — включите сохранение, если оно выключено.",
-  "Already uploaded · {0}": "Уже загружен · {0}"
+  "Already uploaded · {0}": "Уже загружен · {0}",
+  "Needed for MP4, WebM and MKV recordings.": "Нужен для записи MP4, WebM и MKV.",
+  "FFmpeg status": "Состояние FFmpeg",
+  "Install FFmpeg": "Установить FFmpeg",
+  "Download FFmpeg (about 100 MB) so video recording works": "Скачать FFmpeg (около 100 МБ), чтобы работала запись видео",
+  "Installed. Video recording is ready.": "Установлен. Запись видео готова.",
+  "Found at {0}": "Найден: {0}",
+  "Not installed. Install it to record MP4, WebM and MKV videos.": "Не установлен. Установите, чтобы записывать видео в MP4, WebM и MKV.",
+  "Couldn't remove FFmpeg": "Не удалось удалить FFmpeg",
+  "Close any running recording and try again.": "Остановите текущую запись и попробуйте снова.",
+  "Downloading FFmpeg...": "Загрузка FFmpeg...",
+  "Downloading FFmpeg... {0}%": "Загрузка FFmpeg... {0}%",
+  "FFmpeg installed": "FFmpeg установлен",
+  "Video recording is ready.": "Запись видео готова.",
+  "FFmpeg install failed": "Не удалось установить FFmpeg",
+  "Check your internet connection and try again.": "Проверьте подключение к интернету и попробуйте снова.",
+  "FFmpeg is needed to record video": "Для записи видео нужен FFmpeg",
+  "Click to open Settings and install it. GIF recording works without it.": "Нажмите, чтобы открыть настройки и установить его. Запись GIF работает и без него."
 }

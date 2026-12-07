@@ -2184,5 +2184,22 @@
   "Upload last screenshot": "Upload last screenshot",
   "Nothing to upload": "Nothing to upload",
   "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.": "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.",
-  "Already uploaded · {0}": "Already uploaded · {0}"
+  "Already uploaded · {0}": "Already uploaded · {0}",
+  "Needed for MP4, WebM and MKV recordings.": "Needed for MP4, WebM and MKV recordings.",
+  "FFmpeg status": "FFmpeg status",
+  "Install FFmpeg": "Install FFmpeg",
+  "Download FFmpeg (about 100 MB) so video recording works": "Download FFmpeg (about 100 MB) so video recording works",
+  "Installed. Video recording is ready.": "Installed. Video recording is ready.",
+  "Found at {0}": "Found at {0}",
+  "Not installed. Install it to record MP4, WebM and MKV videos.": "Not installed. Install it to record MP4, WebM and MKV videos.",
+  "Couldn't remove FFmpeg": "Couldn't remove FFmpeg",
+  "Close any running recording and try again.": "Close any running recording and try again.",
+  "Downloading FFmpeg...": "Downloading FFmpeg...",
+  "Downloading FFmpeg... {0}%": "Downloading FFmpeg... {0}%",
+  "FFmpeg installed": "FFmpeg installed",
+  "Video recording is ready.": "Video recording is ready.",
+  "FFmpeg install failed": "FFmpeg install failed",
+  "Check your internet connection and try again.": "Check your internet connection and try again.",
+  "FFmpeg is needed to record video": "FFmpeg is needed to record video",
+  "Click to open Settings and install it. GIF recording works without it.": "Click to open Settings and install it. GIF recording works without it."
 }

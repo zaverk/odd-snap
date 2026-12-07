@@ -52,7 +52,7 @@ public partial class App : Application
     private long _captureRequestedTimestamp;
     private DateTime _lastIdleTrimUtc = DateTime.MinValue;
     private int _openHistoryWhenSettingsReady;
-    private int _openAboutWhenSettingsReady;
+    private int _openTabWhenSettingsReady; // 1 = About, 2 = Recording
 
     private bool TryPostToAppDispatcher(
         Action action,

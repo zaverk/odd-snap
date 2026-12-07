@@ -21,7 +21,7 @@ public partial class App
         UninstallService.SetStartupEntry(enabled);
     }
 
-    private void ShowSettings(bool openHistory = false, bool openAbout = false)
+    private void ShowSettings(bool openHistory = false, bool openAbout = false, bool openRecording = false)
     {
         if (Volatile.Read(ref _isShuttingDown) != 0)
             return;
@@ -33,13 +33,17 @@ public partial class App
                 existing.OpenHistoryFromTray();
             else if (openAbout)
                 existing.OpenAboutTab();
+            else if (openRecording)
+                existing.OpenRecordingTab();
             return;
         }
 
         if (openHistory)
             Interlocked.Exchange(ref _openHistoryWhenSettingsReady, 1);
         else if (openAbout)
-            Interlocked.Exchange(ref _openAboutWhenSettingsReady, 1);
+            Interlocked.Exchange(ref _openTabWhenSettingsReady, 1);
+        else if (openRecording)
+            Interlocked.Exchange(ref _openTabWhenSettingsReady, 2);
 
         if (Interlocked.CompareExchange(ref _settingsWindowOpening, 1, 0) != 0)
             return;
@@ -70,10 +74,12 @@ public partial class App
                         }
 
                         var shouldOpenHistory = Interlocked.Exchange(ref _openHistoryWhenSettingsReady, 0) != 0;
-                        var shouldOpenAbout = Interlocked.Exchange(ref _openAboutWhenSettingsReady, 0) != 0;
+                        var tabToOpen = Interlocked.Exchange(ref _openTabWhenSettingsReady, 0);
                         ShowSettingsWindow(historyService, imageSearchIndexService, shouldOpenHistory);
-                        if (shouldOpenAbout && !shouldOpenHistory)
+                        if (!shouldOpenHistory && tabToOpen == 1)
                             _settingsWindow?.OpenAboutTab();
+                        else if (!shouldOpenHistory && tabToOpen == 2)
+                            _settingsWindow?.OpenRecordingTab();
                     }
                     catch (Exception ex)
                     {

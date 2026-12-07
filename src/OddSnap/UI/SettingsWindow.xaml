@@ -1463,6 +1463,33 @@
                                     <ColumnDefinition Width="Auto"/>
                                 </Grid.ColumnDefinitions>
                                 <Border Style="{StaticResource SettingIconFrame}">
+                                    <TextBlock Text="&#xE896;" Style="{StaticResource SettingIconGlyph}"/>
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="FFmpeg" Style="{StaticResource SettingTitle}"/>
+                                    <TextBlock x:Name="FfmpegStatusText" Text="Needed for MP4, WebM and MKV recordings." Style="{StaticResource SettingDescription}"
+                                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
+                                               AutomationProperties.Name="FFmpeg status"
+                                               AutomationProperties.LiveSetting="Polite"/>
+                                    <ProgressBar x:Name="FfmpegProgressBar" Height="3" Margin="0,4,0,0"
+                                                 Minimum="0" Maximum="1" Visibility="Collapsed"/>
+                                </StackPanel>
+                                <Button x:Name="FfmpegInstallBtn" Grid.Column="2" Content="Install"
+                                        VerticalAlignment="Center"
+                                        AutomationProperties.Name="Install FFmpeg"
+                                        ToolTip="Download FFmpeg (about 100 MB) so video recording works"
+                                        Cursor="Hand"
+                                        Click="FfmpegInstallBtn_Click"/>
+                            </Grid>
+                            </Border>
+                            <Border Style="{StaticResource SettingCard}">
+                                <Grid Style="{StaticResource SettingRow}">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <Border Style="{StaticResource SettingIconFrame}">
                                     <TextBlock Text="&#xE9D2;" Style="{StaticResource SettingIconGlyph}"/>
                                 </Border>
                                 <StackPanel Grid.Column="1" VerticalAlignment="Center">

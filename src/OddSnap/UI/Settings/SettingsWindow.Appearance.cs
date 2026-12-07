@@ -168,6 +168,7 @@ public partial class SettingsWindow
         RecordingQualityCombo.SelectedIndex = (int)s.RecordingQuality;
         SelectRecordingFps(s.RecordingFormat == RecordingFormat.GIF ? s.GifFps : s.RecordingFps);
         RecordShowCursorCheck.IsChecked = s.ShowCursor;
+        RefreshFfmpegStatus();
         RecordMicCheck.IsChecked = s.RecordMicrophone;
         RecordDesktopAudioCheck.IsChecked = s.RecordDesktopAudio;
         TryLoadSettingsSection("settings.populate-audio-devices", PopulateAudioDevices);

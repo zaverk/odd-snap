@@ -400,6 +400,20 @@ public partial class SettingsWindow : Window
         SelectMainTab(AboutTab);
     }
 
+    public void OpenRecordingTab()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = TryPostToSettingsDispatcher(
+                OpenRecordingTab,
+                DispatcherPriority.Background,
+                "settings.open-recording-post");
+            return;
+        }
+
+        SelectMainTab(RecordingTab);
+    }
+
     public void OpenHistoryFromTray()
     {
         if (!Dispatcher.CheckAccess())

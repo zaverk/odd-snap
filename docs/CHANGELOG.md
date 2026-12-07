@@ -1,4 +1,4 @@
-- Releases include FFmpeg, so screen recording works right after installing or updating, without installing FFmpeg yourself.
+- FFmpeg is no longer part of the app. To record MP4, WebM or MKV, click Install next to FFmpeg in Recording settings: OddSnap downloads it once. Recording without it shows a message that opens that setting. GIF recording works without FFmpeg.
 - The tray menu has Upload last screenshot: it uploads your latest screenshot (for example one copied with Ctrl+C) and copies the link, or copies the existing link if it was already uploaded.
 - Settings and History open instantly from the tray after the first time: closing Settings now hides it instead of rebuilding it each time.
 - Updates come from this fork: every commit on main is released automatically, and clicking Update available opens Settings at About to install it.

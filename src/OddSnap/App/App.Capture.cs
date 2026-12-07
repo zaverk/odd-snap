@@ -234,6 +234,12 @@ public partial class App
                 if (!TryPostToAppDispatcher(() =>
                 {
                     ResetCapturing();
+                    if (ex is FfmpegMissingException)
+                    {
+                        ShowFfmpegMissing();
+                        return;
+                    }
+
                     ShowCaptureProcessingFailed(
                         "Recording error",
                         "OddSnap could not start recording. Try again, or check Settings -> Recording.",

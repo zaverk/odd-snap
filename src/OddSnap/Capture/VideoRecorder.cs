@@ -126,6 +126,16 @@ public sealed class VideoRecorder : IDisposable
         }
     }
 
+    /// <summary>Forget the cached lookup after FFmpeg was installed or removed.</summary>
+    public static void ResetFfmpegCache()
+    {
+        lock (FfmpegPathLock)
+        {
+            _cachedFfmpegPath = null;
+            _ffmpegPathResolved = false;
+        }
+    }
+
     private static string? ResolveFfmpegPath()
     {
         foreach (var candidate in GetFfmpegCandidates())
@@ -156,6 +166,7 @@ public sealed class VideoRecorder : IDisposable
     {
         yield return Path.Combine(AppContext.BaseDirectory, "ffmpeg.exe");
         yield return Path.Combine(Services.AppStoragePaths.DataDirectory, "ffmpeg.exe");
+        yield return Services.FfmpegRuntimeService.InstalledPath;
 
         foreach (var pathEntry in GetPathEntries())
             yield return Path.Combine(pathEntry, "ffmpeg.exe");
@@ -217,7 +228,7 @@ public sealed class VideoRecorder : IDisposable
     {
         var ffmpegPath = FindFfmpeg();
         if (ffmpegPath == null)
-            throw new FileNotFoundException("FFmpeg not found. Place ffmpeg.exe in the app folder or install it to PATH.");
+            throw new FfmpegMissingException();
 
         _initialCaptureDelayMs = Math.Max(0, initialCaptureDelayMs);
         _startTime = DateTime.UtcNow;
