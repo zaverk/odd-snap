@@ -24,7 +24,9 @@ public enum ToastButtonSlot
     BottomLeft,
     BottomInnerLeft,
     BottomInnerRight,
-    BottomRight
+    BottomRight,
+    TopCenter,
+    BottomCenter
 }
 
 public enum SoundPack
@@ -47,6 +49,13 @@ public enum RecordingFormat
     MP4,
     WebM,
     MKV
+}
+
+/// <summary>Which pressed keys a recording shows.</summary>
+public enum RecordingKeys
+{
+    Shortcuts,
+    All
 }
 
 public enum RecordingQuality
@@ -150,15 +159,34 @@ public sealed class AppSettings
         public bool ShowAiRedirect { get; set; } = true;
         public ToastButtonSlot AiRedirectSlot { get; set; } = ToastButtonSlot.BottomLeft;
         public bool ShowDelete { get; set; }
-        public ToastButtonSlot DeleteSlot { get; set; } = ToastButtonSlot.BottomLeft;
+        public ToastButtonSlot DeleteSlot { get; set; } = ToastButtonSlot.TopInnerRight;
+        public bool ShowShare { get; set; } = true;
+        public ToastButtonSlot ShareSlot { get; set; } = ToastButtonSlot.BottomInnerRight;
+        public bool ShowEdit { get; set; }
+        public ToastButtonSlot EditSlot { get; set; } = ToastButtonSlot.BottomCenter;
+        public bool ShowFloat { get; set; } = true;
+        public ToastButtonSlot FloatSlot { get; set; } = ToastButtonSlot.TopCenter;
+
+        /// <summary>Buttons that are off until someone wants them, and where. There are more of them than spots, so only those in use are in here.</summary>
+        public Dictionary<Helpers.ToastButtonKind, ToastButtonSlot> Extra { get; set; } = new();
+
+        public ToastButtonLayoutSettings Copy()
+        {
+            var copy = (ToastButtonLayoutSettings)MemberwiseClone();
+            copy.Extra = new(Extra);
+            return copy;
+        }
     }
 
-    public uint HotkeyModifiers { get; set; } = Native.User32.MOD_ALT;
-    public uint HotkeyKey { get; set; } = 0xC0; // VK_OEM_3 = backtick/tilde
+    // One family that is easy to remember and next to Windows' own Win+Shift+S: Alt+Shift and S for screenshot,
+    // T for text, C for color, R for record. Only for new installs; saved settings contain every shortcut.
+    private const uint DefaultHotkeyModifiers = Native.User32.MOD_ALT | Native.User32.MOD_SHIFT;
 
-    // OCR hotkey: Alt+Shift+`
-    public uint OcrHotkeyModifiers { get; set; } = Native.User32.MOD_ALT | Native.User32.MOD_SHIFT;
-    public uint OcrHotkeyKey { get; set; } = 0xC0;
+    public uint HotkeyModifiers { get; set; } = DefaultHotkeyModifiers;
+    public uint HotkeyKey { get; set; } = 'S';
+
+    public uint OcrHotkeyModifiers { get; set; } = DefaultHotkeyModifiers;
+    public uint OcrHotkeyKey { get; set; } = 'T';
     public string OcrLanguageTag { get; set; } = "auto";
     public int OcrModelQuality { get; set; } // 0 = Fast (~1 MB), 1 = Standard (~4 MB)
     public string OcrDefaultTranslateFrom { get; set; } = "auto";
@@ -169,17 +197,14 @@ public sealed class AppSettings
     public int TranslationModel { get; set; } = 2; // 0 = Argos, 1 = Google, 2 = Open-source local
     public bool AnnotationStrokeShadow { get; set; } = true;
 
-    // Color picker hotkey: Alt+C
-    public uint PickerHotkeyModifiers { get; set; } = Native.User32.MOD_ALT;
-    public uint PickerHotkeyKey { get; set; } = 0x43; // VK_C
+    public uint PickerHotkeyModifiers { get; set; } = DefaultHotkeyModifiers;
+    public uint PickerHotkeyKey { get; set; } = 'C';
 
     // Optional custom-tool hotkeys (disabled by default)
     public uint ScanHotkeyModifiers { get; set; }
     public uint ScanHotkeyKey { get; set; }
     public uint StickerHotkeyModifiers { get; set; }
     public uint StickerHotkeyKey { get; set; }
-    public uint UpscaleHotkeyModifiers { get; set; }
-    public uint UpscaleHotkeyKey { get; set; }
     public uint CenterHotkeyModifiers { get; set; }
     public uint CenterHotkeyKey { get; set; }
     public uint FullscreenHotkeyModifiers { get; set; }
@@ -193,9 +218,9 @@ public sealed class AppSettings
     public uint ScrollCaptureHotkeyModifiers { get; set; }
     public uint ScrollCaptureHotkeyKey { get; set; }
 
-    // GIF recording hotkey (disabled by default)
-    public uint GifHotkeyModifiers { get; set; }
-    public uint GifHotkeyKey { get; set; }
+    // Recording, in the format chosen in settings.
+    public uint GifHotkeyModifiers { get; set; } = DefaultHotkeyModifiers;
+    public uint GifHotkeyKey { get; set; } = 'R';
     public int GifFps { get; set; } = 15;
 
     public AfterCaptureAction AfterCapture { get; set; } = AfterCaptureAction.PreviewAndCopy;
@@ -265,7 +290,6 @@ public sealed class AppSettings
     public uint AiRedirectHotkeyKey { get; set; }
     public Services.UploadSettings ImageUploadSettings { get; set; } = new();
     public Services.StickerSettings StickerUploadSettings { get; set; } = new();
-    public Services.UpscaleSettings UpscaleUploadSettings { get; set; } = new();
 
     /// <summary>Hide every toast (screenshot previews included) except error messages.</summary>
     public bool DisableNotifications { get; set; }
@@ -287,17 +311,47 @@ public sealed class AppSettings
     public string? MicrophoneDeviceId { get; set; }
     public string? DesktopAudioDeviceId { get; set; }
     public bool OpenEditorAfterCapture { get; set; }
+    /// <summary>Remember what was drawn on saved captures, so it can be changed later.</summary>
+    public bool KeepDrawingsChangeable { get; set; } = true;
     /// <summary>
     /// Keep capture ready in memory (warmed at startup, never released while idle) so the
     /// overlay opens instantly. Uses noticeably more memory, so it is off by default.
     /// </summary>
     public bool FastCapture { get; set; }
+    /// <summary>Paint over <see cref="PrivateInfoKeywords"/> in screenshots.</summary>
+    public bool HidePrivateInfo { get; set; }
+    /// <summary>Also paint over email addresses, phone numbers, keys and the like.</summary>
+    public bool FindPrivateInfo { get; set; }
+    /// <summary>Comma-separated. Encrypted on disk and left out of exports.</summary>
+    public string? PrivateInfoKeywords { get; set; }
     /// <summary>Keep a log file for troubleshooting (off = no logs folder at all).</summary>
     public bool WriteDiagnosticLogs { get; set; } = true;
     /// <summary>Audio file for the Custom sound pack's capture sound.</summary>
     public string? CustomCaptureSoundPath { get; set; }
     /// <summary>Set once the Cut Out tool has been added to a customized tool list.</summary>
     public bool CutOutToolIntroduced { get; set; }
+    public bool BlackoutToolIntroduced { get; set; }
+    public bool SpotlightToolIntroduced { get; set; }
+    /// <summary>Put every screenshot on a background.</summary>
+    public bool AddBackdrop { get; set; }
+    /// <summary>The look used last, also for the automatic background.</summary>
+    public BackdropStyle Backdrop { get; set; } = new();
+    /// <summary>Cut a fixed amount off the start and end of every recording.</summary>
+    public bool TrimRecordings { get; set; }
+    public double TrimRecordingStartSeconds { get; set; } = 1;
+    public double TrimRecordingEndSeconds { get; set; } = 1;
+    /// <summary>Choose the start and end by hand after every recording.</summary>
+    public bool OpenEditorAfterRecording { get; set; } = true;
+    /// <summary>Recordings are made to fit into this. 0 for any size.</summary>
+    public int MaxRecordingMegabytes { get; set; }
+    /// <summary>The same for screenshots.</summary>
+    public int MaxScreenshotMegabytes { get; set; }
+    /// <summary>Write down what is said and put it in the video, without asking.</summary>
+    public bool CaptionRecordings { get; set; }
+    public OddSnap.Services.CaptionModel CaptionModel { get; set; }
+    public bool ShowClicksInRecordings { get; set; }
+    public bool ShowKeysInRecordings { get; set; }
+    public RecordingKeys RecordingKeys { get; set; } = RecordingKeys.Shortcuts;
     public bool RecordWebcam { get; set; }
     public string? WebcamDeviceId { get; set; }
     public WebcamPosition WebcamPosition { get; set; } = WebcamPosition.BottomRight;
@@ -328,10 +382,11 @@ public sealed class AppSettings
     {
         var result = new Dictionary<string, uint>();
         int idx = 0;
-        foreach (var t in ToolDef.AllTools.Where(t => t.Group == 1))
+        // Not the order they are shown in: these are the keys people know, so they stay the same.
+        foreach (string id in (string[])["select", "arrow", "curvedArrow", "text", "highlight", "blur", "step", "draw", "line", "ruler", "magnifier", "rectShape", "circleShape", "emoji", "eraser", "cutout"])
         {
             if (idx < AnnotationKeyVks.Length)
-                result[t.Id] = AnnotationKeyVks[idx++];
+                result[id] = AnnotationKeyVks[idx++];
         }
         return result;
     }
@@ -344,7 +399,6 @@ public sealed class AppSettings
         "picker" => (PickerHotkeyModifiers, PickerHotkeyKey),
         "scan" => (ScanHotkeyModifiers, ScanHotkeyKey),
         "sticker" => (StickerHotkeyModifiers, StickerHotkeyKey),
-        "upscale" => (UpscaleHotkeyModifiers, UpscaleHotkeyKey),
         "center" => (CenterHotkeyModifiers, CenterHotkeyKey),
         "_fullscreen" => (FullscreenHotkeyModifiers, FullscreenHotkeyKey),
         "_activeWindow" => (ActiveWindowHotkeyModifiers, ActiveWindowHotkeyKey),
@@ -379,7 +433,6 @@ public sealed class AppSettings
             case "picker": PickerHotkeyModifiers = mod; PickerHotkeyKey = key; break;
             case "scan": ScanHotkeyModifiers = mod; ScanHotkeyKey = key; break;
             case "sticker": StickerHotkeyModifiers = mod; StickerHotkeyKey = key; break;
-            case "upscale": UpscaleHotkeyModifiers = mod; UpscaleHotkeyKey = key; break;
             case "center": CenterHotkeyModifiers = mod; CenterHotkeyKey = key; break;
             // ruler handled by generic path (annotation tool with default key 9)
             case "_fullscreen": FullscreenHotkeyModifiers = mod; FullscreenHotkeyKey = key; break;

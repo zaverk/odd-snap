@@ -18,7 +18,6 @@ public partial class SettingsWindow
         WebcamPlacementCard.Visibility = s.RecordWebcam ? Visibility.Visible : Visibility.Collapsed;
         SelectComboByTag(WebcamPositionCombo, s.WebcamPosition.ToString());
         SelectComboByTag(WebcamSizeCombo, s.WebcamSize.ToString());
-        _ = PopulateWebcamDevicesAsync();
     }
 
     private async Task PopulateWebcamDevicesAsync()
@@ -48,7 +47,7 @@ public partial class SettingsWindow
             if (WebcamDeviceCombo.SelectedIndex < 0 && WebcamDeviceCombo.Items.Count > 0)
                 WebcamDeviceCombo.SelectedIndex = 0;
 
-            WebcamDeviceCombo.IsEnabled = cameras.Count > 0;
+            WebcamDeviceCombo.Visibility = cameras.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
             if (cameras.Count == 0)
                 WebcamStatusText.Text = LocalizationService.Translate("No camera found.");
         }

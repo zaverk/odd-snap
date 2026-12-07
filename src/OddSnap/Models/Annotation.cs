@@ -1,14 +1,53 @@
 using System.Drawing;
+using System.Text.Json.Serialization;
 
 namespace OddSnap.Models;
 
-/// <summary>Base for all annotation types stored in the undo stack.</summary>
-public abstract record Annotation;
+/// <summary>Base for everything that can be drawn on a capture. Never changed in place, because undo keeps the old ones.</summary>
+[JsonDerivedType(typeof(DrawStroke), "drawstroke")]
+[JsonDerivedType(typeof(BlurRect), "blurrect")]
+[JsonDerivedType(typeof(BlackoutRect), "blackoutrect")]
+[JsonDerivedType(typeof(SpotlightAnnotation), "spotlight")]
+[JsonDerivedType(typeof(ImageAnnotation), "image")]
+[JsonDerivedType(typeof(ArrowAnnotation), "arrow")]
+[JsonDerivedType(typeof(CurvedArrowAnnotation), "curvedarrow")]
+[JsonDerivedType(typeof(HighlightAnnotation), "highlight")]
+[JsonDerivedType(typeof(StepNumberAnnotation), "stepnumber")]
+[JsonDerivedType(typeof(EraserFill), "eraserfill")]
+[JsonDerivedType(typeof(TextAnnotation), "text")]
+[JsonDerivedType(typeof(MagnifierAnnotation), "magnifier")]
+[JsonDerivedType(typeof(EmojiAnnotation), "emoji")]
+[JsonDerivedType(typeof(LineAnnotation), "line")]
+[JsonDerivedType(typeof(RulerAnnotation), "ruler")]
+[JsonDerivedType(typeof(RectShapeAnnotation), "rectshape")]
+[JsonDerivedType(typeof(CircleShapeAnnotation), "circleshape")]
+public abstract record Annotation
+{
+    /// <summary>Line thickness compared to normal, for drawings made of lines.</summary>
+    public float Weight { get; init; } = 1f;
 
-public sealed record DrawStroke(List<Point> Points, Color Color, float Width = StrokeWidthDefaults.Draw) : Annotation;
+    /// <summary>How much larger or smaller than normal it is drawn: the picture was resized, or the drawing was.</summary>
+    public float Scale { get; init; } = 1f;
+
+    /// <summary>Wobbly, as if drawn with a pen.</summary>
+    public bool HandDrawn { get; init; }
+
+    /// <summary>Which wobble, so it looks the same every time.</summary>
+    public int Seed { get; init; }
+
+    [JsonIgnore]
+    public float Thickness => Weight * Scale;
+}
+
+public sealed record DrawStroke(List<Point> Points, Color Color) : Annotation;
 public sealed record BlurRect(Rectangle Rect) : Annotation;
-public sealed record ArrowAnnotation(Point From, Point To, Color Color, float Width = StrokeWidthDefaults.Arrow) : Annotation;
-public sealed record CurvedArrowAnnotation(List<Point> Points, Color Color, float Width = StrokeWidthDefaults.CurvedArrow) : Annotation;
+public sealed record BlackoutRect(Rectangle Rect) : Annotation;
+/// <summary>Everything outside the spotlights is darkened.</summary>
+public sealed record SpotlightAnnotation(Rectangle Rect) : Annotation;
+/// <summary>Another picture on top. The editor owns the bitmap.</summary>
+public sealed record ImageAnnotation(Rectangle Rect, Bitmap Picture, float Opacity = 1f) : Annotation;
+public sealed record ArrowAnnotation(Point From, Point To, Color Color) : Annotation;
+public sealed record CurvedArrowAnnotation(List<Point> Points, Color Color) : Annotation;
 public sealed record HighlightAnnotation(Rectangle Rect, Color Color) : Annotation;
 public sealed record StepNumberAnnotation(Point Pos, int Number, Color Color) : Annotation;
 public sealed record EraserFill(Rectangle Rect, Color Color) : Annotation;
@@ -32,12 +71,14 @@ public static class TextStyleDefaults
     public const float MinStrokeWidth = 1f;
     public const float MaxStrokeWidth = 8f;
 }
+/// <param name="Pos">The top left of the glass.</param>
+/// <param name="SrcRect">What it shows.</param>
 public sealed record MagnifierAnnotation(Point Pos, Rectangle SrcRect) : Annotation;
 public sealed record EmojiAnnotation(Point Pos, string Emoji, float Size) : Annotation;
-public sealed record LineAnnotation(Point From, Point To, Color Color, float Width = StrokeWidthDefaults.Line) : Annotation;
+public sealed record LineAnnotation(Point From, Point To, Color Color) : Annotation;
 public sealed record RulerAnnotation(Point From, Point To) : Annotation;
-public sealed record RectShapeAnnotation(Rectangle Rect, Color Color, float Width = StrokeWidthDefaults.Shape, bool Filled = false) : Annotation;
-public sealed record CircleShapeAnnotation(Rectangle Rect, Color Color, float Width = StrokeWidthDefaults.Shape, bool Filled = false) : Annotation;
+public sealed record RectShapeAnnotation(Rectangle Rect, Color Color, bool Filled = false) : Annotation;
+public sealed record CircleShapeAnnotation(Rectangle Rect, Color Color, bool Filled = false) : Annotation;
 
 /// <summary>Default and allowed stroke widths (px) of the tools whose width can be changed.</summary>
 public static class StrokeWidthDefaults
@@ -63,5 +104,5 @@ public static class StrokeWidthDefaults
     };
 
     public static float Clamp(float width)
-        => float.IsFinite(width) ? Math.Clamp(MathF.Round(width), Min, Max) : Min;
+        => float.IsFinite(width) ? Math.Clamp(width, Min, Max) : Min;
 }

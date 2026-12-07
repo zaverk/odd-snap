@@ -57,23 +57,6 @@ public sealed class ReportedIssueRegressionTests : IDisposable
     }
 
     [Fact]
-    public void Issue62_DefaultSdrColorSpaceIsNotClassifiedAsAdvanced()
-    {
-        Assert.False(DxgiScreenCapture.IsAdvancedColorSpace((ColorSpaceType)0));
-        Assert.True(DxgiScreenCapture.IsAdvancedColorSpace((ColorSpaceType)12));
-    }
-
-    [Theory]
-    [InlineData(2.5f, 2.5f, 2.5f, 2.5f, 0xffffffffu)] // Desktop white at 200 nits.
-    [InlineData(0.45f, 0.45f, 0.45f, 2.5f, 0xff767676u)] // 18% gray at the same setting.
-    [InlineData(0.18f, 0.18f, 0.18f, 1f, 0xff767676u)] // The same gray at 80 nits.
-    [InlineData(4f, 2f, -0.1f, 2f, 0xffffbc00u)] // Preserve hue above reference white.
-    public void Issue93_ConvertsDesktopScRgbToOpaqueSrgb(float red, float green, float blue, float white, uint expected)
-    {
-        Assert.Equal(expected, DxgiScreenCapture.ToSdrPixel(red, green, blue, white));
-    }
-
-    [Fact]
     public void Issue64_CompositionFailureIsContainedAndCleanedUp()
     {
         var cleanupCalled = false;
@@ -163,15 +146,16 @@ public sealed class ReportedIssueRegressionTests : IDisposable
     }
 
     [Theory]
-    [InlineData(ScrollingCaptureMode.Automatic, 0, "Scroll · Enter: finish")]
-    [InlineData(ScrollingCaptureMode.Manual, 0, "Space: frame · Enter: finish")]
-    [InlineData(ScrollingCaptureMode.Automatic, 1, "1 frame · Enter: finish")]
-    [InlineData(ScrollingCaptureMode.Manual, 3, "3 frames · Enter: finish")]
-    public void Issue65_ScrollingCaptureStatusExplainsHowToFinish(
+    [InlineData(ScrollingCaptureMode.Automatic, 0, "Scroll down slowly")]
+    [InlineData(ScrollingCaptureMode.Manual, 0, "Scroll, then capture a frame")]
+    [InlineData(ScrollingCaptureMode.Automatic, 1, "Scroll down slowly")]
+    [InlineData(ScrollingCaptureMode.Manual, 3, "3 frames")]
+    public void Issue65_ScrollingCaptureStatusExplainsWhatToDo(
         ScrollingCaptureMode mode,
         int frameCount,
         string expected)
     {
+        // How to finish is a labeled Finish button, with Enter in its tooltip.
         Assert.Equal(expected, ScrollingCaptureForm.FormatCaptureStatus(mode, frameCount));
     }
 

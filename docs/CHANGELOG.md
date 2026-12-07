@@ -1,4 +1,3 @@
-- FFmpeg is no longer part of the app. To record MP4, WebM or MKV, click Install next to FFmpeg in Recording settings: OddSnap downloads it once. Recording without it shows a message that opens that setting. GIF recording works without FFmpeg.
 - The tray menu has Upload last screenshot: it uploads your latest screenshot (for example one copied with Ctrl+C) and copies the link, or copies the existing link if it was already uploaded.
 - Settings and History open instantly from the tray after the first time: closing Settings now hides it instead of rebuilding it each time.
 - Updates come from this fork: every commit on main is released automatically, and clicking Update available opens Settings at About to install it.
@@ -11,8 +10,11 @@
 - Hold Alt while drawing a rectangle or circle to fill it.
 - The magnifier tool frames the area it will enlarge before you click. Scroll to make the area larger or smaller.
 - After you draw a selection it stays open: drag its handles to resize it, drag inside to move it, annotate it with the toolbar that docks next to it, and press Enter, the check button or double-click to capture. Turn off Edit selection before capturing in Capture settings to capture immediately.
-- HDR screenshots use the monitor's Windows SDR brightness setting to correct washed-out captures in apps such as Discord (#93).
-- Portable copies keep settings, screenshots and history alongside the app and preserve an installed copy's startup entry and shortcut.
-- Enable Fast capture in Capture settings to keep the overlay ready between screenshots. The default releases capture resources while idle.
-- Turn off diagnostic logs in About to stop writing logs. Disabling capture history also skips creating history folders at startup.
-- Choose from five new capture sound packs or select a custom WAV, MP3, M4A, WMA or FLAC file.
+- Updates and dependencies in About is simpler: OddSnap, FFmpeg and Python, each with its version, whether it is the newest, and one button to check, install or update
+- Stickers, translation and captions are only on their own pages again, where you can choose the model
+- Installs and updates there show a progress bar and can be cancelled, including updates of OddSnap itself
+- Every version number is a link, for when you would rather download something yourself
+- Python from the Microsoft Store is checked and updated in OddSnap too
+- FFmpeg is no longer downloaded for an update that can't work because another app is using it. OddSnap tells you instead
+- A failed update check no longer looks like everything is up to date
+- Settings opens at a slightly different size

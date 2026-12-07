@@ -7,8 +7,8 @@ import {
 } from "react";
 import { useReleases } from "../hooks/useReleases";
 import type { Release, ReleaseAsset } from "../hooks/useReleases";
-import { Button } from "@/components/ui/button";
-import { InputCopy } from "@/components/ui/input-copy";
+import { CopyCommand, PageHeader } from "../components/Page";
+import { GitHubIcon } from "../components/PixelIcons";
 
 function formatSize(bytes: number): string {
   if (bytes < 1024) return bytes + " B";
@@ -33,18 +33,23 @@ function escapeHtml(str: string): string {
     .replace(/'/g, "&#039;");
 }
 
+// Release notes start with a list of the same downloads this page already shows.
+function changesOnly(body: string): string {
+  return body.replace(/^## Downloads\r?\n[\s\S]*?(?=^## )/m, "").replace(/^## Changes\r?\n/m, "").trim();
+}
+
 function renderMarkdown(body: string): string {
   let html = escapeHtml(body);
 
-  html = html.replace(/^### (.+)$/gm, '<h4 class="text-[14px] mt-4 mb-1 text-black">$1</h4>');
-  html = html.replace(/^## (.+)$/gm, '<h3 class="text-[15px] mt-5 mb-2 text-black">$1</h3>');
-  html = html.replace(/^# (.+)$/gm, '<h2 class="text-[16px] mt-6 mb-2 text-black">$1</h2>');
+  html = html.replace(/^### (.+)$/gm, '<h4 class="font-pixel mt-4 mb-1 text-[17px]">$1</h4>');
+  html = html.replace(/^## (.+)$/gm, '<h3 class="font-pixel mt-5 mb-2 text-[19px]">$1</h3>');
+  html = html.replace(/^# (.+)$/gm, '<h2 class="font-pixel mt-6 mb-2 text-[21px]">$1</h2>');
 
   html = html.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
 
-  html = html.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 rounded bg-[#E8E8E8] text-black text-[13px] font-mono">$1</code>');
+  html = html.replace(/`([^`]+)`/g, '<code class="px-1 py-0.5 bg-[#E8E8E8] text-[14px] font-mono">$1</code>');
 
-  html = html.replace(/^[*-] (.+)$/gm, '<li class="ml-4 list-disc text-[14px] text-black/70">$1</li>');
+  html = html.replace(/^[*-] (.+)$/gm, '<li class="ml-4 list-disc text-[15px] text-[#0D0D0D]/75">$1</li>');
 
   html = html.replace(
     /(<li[^>]*>.*<\/li>\n?)+/g,
@@ -70,7 +75,7 @@ function renderMarkdown(body: string): string {
       ) {
         return line;
       }
-      return `<p class="text-[14px] text-black/70 my-1">${trimmed}</p>`;
+      return `<p class="my-1 text-[15px] text-[#0D0D0D]/75">${trimmed}</p>`;
     })
     .join("\n");
 
@@ -120,28 +125,10 @@ function getArchLabel(name: string): string {
 
 function PrimaryBtn({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Button asChild size="md" variant="primary" className="pl-[10px]">
-      <a href={href}>
+    <a href={href} className="pixel-btn pixel-btn-sm bg-white">
         <DownloadIcon />
         {children}
       </a>
-    </Button>
-  );
-}
-
-function ChevronLeft() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M15 6l-6 6 6 6" />
-    </svg>
-  );
-}
-
-function ChevronRight() {
-  return (
-    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d="M9 6l6 6-6 6" />
-    </svg>
   );
 }
 
@@ -183,20 +170,6 @@ function DownloadIcon() {
   );
 }
 
-function GitHubIcon() {
-  return (
-    <svg
-      width="14"
-      height="14"
-      viewBox="0 0 24 24"
-      fill="currentColor"
-      aria-hidden="true"
-    >
-      <path d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.1.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.69-3.87-1.54-3.87-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.76 2.7 1.25 3.35.95.1-.74.4-1.25.73-1.54-2.55-.29-5.23-1.28-5.23-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.04 0 0 .97-.31 3.18 1.18a11 11 0 0 1 5.79 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.58.23 2.75.11 3.04.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.35.78 1.05.78 2.12 0 1.53-.01 2.76-.01 3.14 0 .31.21.67.8.56A11.5 11.5 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z" />
-    </svg>
-  );
-}
-
 function useMeasuredHeight(
   ref: RefObject<HTMLElement | null>,
   contentKey?: string
@@ -216,23 +189,19 @@ function useMeasuredHeight(
 
 function OutlineDownloadBtn({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Button asChild size="md" variant="tertiary" className="pl-[10px]">
-      <a href={href}>
+    <a href={href} className="pixel-btn pixel-btn-sm bg-white">
         <DownloadIcon />
         {children}
       </a>
-    </Button>
   );
 }
 
 function GitHubBtn({ href, children }: { href: string; children: React.ReactNode }) {
   return (
-    <Button asChild size="md" variant="tertiary" className="pl-[10px]">
-      <a href={href} target="_blank" rel="noopener noreferrer">
+    <a href={href} target="_blank" rel="noopener noreferrer" className="pixel-btn pixel-btn-sm bg-white">
         <GitHubIcon />
         {children}
       </a>
-    </Button>
   );
 }
 
@@ -271,34 +240,29 @@ function ReleaseCard({
     });
   }, [zipAssets, userArch]);
 
-  const hasBody = !!release.body?.trim();
+  const body = changesOnly(release.body ?? "");
+  const hasBody = body !== "";
   const hasExtras = zipAssets.length > 0 || !!release.zipball_url;
 
   return (
-    <div className="border-t border-[#0D0D0D] pt-12 pb-16">
-      <h2 className="text-[16px] text-black mb-4">
+    <div className="border-t-2 border-[#0D0D0D] py-10">
+      <h2 className="font-pixel mb-5 flex flex-wrap items-baseline gap-x-4 text-[22px]">
         {release.tag_name}
-        <span className="text-black/40 mx-2">//</span>
-        <span className="text-black/60 text-[14px]">{formatDate(release.published_at)}</span>
-        {isLatest && (
-          <>
-            <span className="text-black/40 mx-2">//</span>
-            <span className="text-[14px]" style={{ color: "#22c55e" }}>latest</span>
-          </>
-        )}
+        <span className="text-[16px] text-[#0D0D0D]/65">{formatDate(release.published_at)}</span>
+        {isLatest && <span className="bg-[#0D0D0D] px-2 py-0.5 text-[16px] text-white">latest</span>}
       </h2>
 
-      <div className="flex flex-col gap-2">
+      <div className="flex flex-col gap-4">
         {sortedExeAssets.map((asset) => {
           const assetArch = getAssetArch(asset.name);
           const isRecommended = assetArch === userArch;
 
           return (
             <div key={asset.name} className="flex items-center gap-3 flex-wrap">
-              <span className="text-[14px] text-black flex-1 min-w-0">
+              <span className="min-w-0 flex-1 text-[16px]">
                 {getArchLabel(asset.name)}
-                <span className="ml-2 text-black/60 text-[12px]">{formatSize(asset.size)}</span>
-                {isRecommended && <span className="ml-2 text-black/60 text-[12px]">(recommended)</span>}
+                <span className="ml-2 text-[14px] text-[#0D0D0D]/65">{formatSize(asset.size)}</span>
+                {isRecommended && <span className="ml-2 text-[14px] text-[#0D0D0D]/65">(recommended)</span>}
               </span>
               <PrimaryBtn href={asset.browser_download_url}>download</PrimaryBtn>
             </div>
@@ -314,49 +278,48 @@ function ReleaseCard({
               maxHeight: extrasOpen ? extrasHeight : 0,
               opacity: extrasOpen ? 1 : 0,
             }}
-            aria-hidden={!extrasOpen}
+            inert={!extrasOpen}
           >
-            <div ref={extrasRef} className="flex flex-col gap-2 pt-1 pb-3">
+            <div ref={extrasRef} className="flex flex-col gap-4 pt-2 pb-5">
               {sortedZipAssets.map((asset) => {
                 const assetArch = getAssetArch(asset.name);
                 const isRecommended = assetArch === userArch;
                 return (
                   <div key={asset.name} className="flex items-center gap-3 flex-wrap">
-                    <span className="text-[14px] text-black flex-1 min-w-0">
+                    <span className="min-w-0 flex-1 text-[16px]">
                       {getArchLabel(asset.name)} (.zip)
-                      <span className="ml-2 text-black/60 text-[12px]">{formatSize(asset.size)}</span>
-                      {isRecommended && <span className="ml-2 text-black/60 text-[12px]">(recommended)</span>}
+                      <span className="ml-2 text-[14px] text-[#0D0D0D]/65">{formatSize(asset.size)}</span>
+                      {isRecommended && <span className="ml-2 text-[14px] text-[#0D0D0D]/65">(recommended)</span>}
                     </span>
                     <OutlineDownloadBtn href={asset.browser_download_url}>download</OutlineDownloadBtn>
                   </div>
                 );
               })}
               <div className="flex items-center gap-3 flex-wrap">
-                <span className="text-[14px] text-black flex-1 min-w-0">source code</span>
+                <span className="min-w-0 flex-1 text-[16px]">source code</span>
                 <GitHubBtn href={release.html_url}>view on github</GitHubBtn>
               </div>
             </div>
           </div>
           <button
+            type="button"
             onClick={() => setExtrasOpen((v) => !v)}
-            aria-label={extrasOpen ? "hide more downloads" : "show more downloads"}
             aria-expanded={extrasOpen}
-            className="group flex items-center gap-3 w-full text-black/50 hover:text-black transition-colors"
+            className="font-pixel flex items-center gap-2 text-[17px] underline-offset-4 hover:underline"
           >
-            <span className="h-px flex-1 bg-[#0D0D0D] group-hover:bg-black/20 transition-colors" />
+            {extrasOpen ? "fewer downloads" : "portable and source"}
             <ChevronDown open={extrasOpen} />
-            <span className="h-px flex-1 bg-[#0D0D0D] group-hover:bg-black/20 transition-colors" />
           </button>
         </div>
       )}
 
       {hasBody && (() => {
-        const isLong = release.body.length > 900;
+        const isLong = body.length > 900;
         const collapsed = isLong && !changelogExpanded;
         return (
           <div className="mt-5">
-            <h3 className="text-[14px] text-black/70 mb-2">changelog</h3>
-            <div className="rounded-md border border-[#0D0D0D] bg-[#FFFFFF] overflow-hidden">
+            <h3 className="font-pixel mb-2 text-[19px]">what changed</h3>
+            <div className="overflow-hidden border-2 border-[#0D0D0D] bg-white">
               <div className="relative">
                 <div
                   className="overflow-hidden transition-[max-height] duration-300 ease-out"
@@ -366,9 +329,8 @@ function ReleaseCard({
                 >
                   <div
                     ref={changelogRef}
-                    className="px-4 py-3 font-mono changelog-body [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-                    style={{ fontFamily: "Consolas, 'Cascadia Mono', 'Fira Code', monospace" }}
-                    dangerouslySetInnerHTML={{ __html: renderMarkdown(release.body) }}
+                    className="px-5 py-4 changelog-body [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+                    dangerouslySetInnerHTML={{ __html: renderMarkdown(body) }}
                   />
                 </div>
                 {isLong && (
@@ -377,7 +339,7 @@ function ReleaseCard({
                     style={{
                       opacity: collapsed ? 1 : 0,
                       background:
-                        "linear-gradient(to bottom, rgba(255,253,248,0) 0%, rgba(255,253,248,0.4) 30%, rgba(255,253,248,0.85) 65%, rgba(255,253,248,1) 100%)",
+                        "linear-gradient(to bottom, rgba(255,255,255,0) 0%, rgba(255,255,255,0.4) 30%, rgba(255,255,255,0.85) 65%, rgba(255,255,255,1) 100%)",
                     }}
                   />
                 )}
@@ -385,15 +347,14 @@ function ReleaseCard({
             </div>
             {isLong && (
               <button
-                onClick={() => setChangelogExpanded((v) => !v)}
-                aria-label={changelogExpanded ? "show less changelog" : "show more changelog"}
-                aria-expanded={changelogExpanded}
-                className="group flex items-center gap-3 w-full text-black/50 hover:text-black transition-colors mt-3"
-              >
-                <span className="h-px flex-1 bg-[#0D0D0D] group-hover:bg-black/20 transition-colors" />
-                <ChevronDown open={changelogExpanded} />
-                <span className="h-px flex-1 bg-[#0D0D0D] group-hover:bg-black/20 transition-colors" />
-              </button>
+            type="button"
+            onClick={() => setChangelogExpanded((v) => !v)}
+            aria-expanded={changelogExpanded}
+            className="font-pixel mt-3 flex items-center gap-2 text-[17px] underline-offset-4 hover:underline"
+          >
+            {changelogExpanded ? "show less" : "show everything"}
+            <ChevronDown open={changelogExpanded} />
+          </button>
             )}
           </div>
         );
@@ -407,84 +368,50 @@ const PAGE_SIZE = 5;
 export default function Downloads() {
   const { releases, loading } = useReleases();
   const userArch = useMemo(() => detectArch(), []);
-  const [page, setPage] = useState(0);
+  const [shown, setShown] = useState(1);
 
   const windowsReleases = releases.filter((r) => r.assets.some(isWindowsAsset));
-  const pageCount = Math.max(1, Math.ceil(windowsReleases.length / PAGE_SIZE));
-  const safePage = Math.min(page, pageCount - 1);
-  const start = safePage * PAGE_SIZE;
-  const pageReleases = windowsReleases.slice(start, start + PAGE_SIZE);
+  const more = windowsReleases.length - shown;
 
   return (
-    <div className="py-12">
-      <div className="mb-8">
-        <h1 className="text-[28px] text-black">downloads</h1>
-      </div>
+    <div>
+      <PageHeader title="downloads">for windows 10 (version 2004 or newer) and windows 11. it tells you when there is an update.</PageHeader>
 
-      <div className="grid gap-3 sm:grid-cols-2 mb-10">
-        <InputCopy align="left" label="winget install" value="winget install --id JasperDevs.OddSnap -e" />
-        <InputCopy align="left" label="winget upgrade" value="winget upgrade --id JasperDevs.OddSnap -e" />
+      <div className="grid gap-6 py-10 sm:grid-cols-2">
+        <CopyCommand label="install with winget" command="winget install --id JasperDevs.OddSnap -e" />
+        <CopyCommand label="update with winget" command="winget upgrade --id JasperDevs.OddSnap -e" />
       </div>
 
       {loading ? (
         <div className="space-y-4">
-          {[1, 2].map((i) => (
-            <div key={i} className="border-t border-[#0D0D0D] py-6 animate-pulse">
+                      <div className="animate-pulse border-t-2 border-[#0D0D0D] py-10">
               <div className="flex items-center gap-3 mb-4">
-                <div className="h-5 w-20 bg-[#E8E8E8] rounded" />
-                <div className="h-4 w-24 bg-[#E8E8E8] rounded ml-auto" />
+                <div className="h-5 w-20 bg-[#E8E8E8]" />
+                <div className="h-4 w-24 bg-[#E8E8E8] ml-auto" />
               </div>
               <div className="flex items-center gap-3">
-                <div className="h-4 w-40 bg-[#E8E8E8] rounded flex-1" />
-                <div className="h-8 w-24 bg-[#E8E8E8] rounded" />
+                <div className="h-4 w-40 bg-[#E8E8E8] flex-1" />
+                <div className="h-8 w-24 bg-[#E8E8E8]" />
               </div>
             </div>
-          ))}
         </div>
+      ) : windowsReleases.length === 0 ? (
+        <p className="border-t-2 border-[#0D0D0D] py-10 text-[16px]">
+          github did not answer. get it from <a href="https://github.com/jasperdevs/odd-snap/releases/latest" className="underline underline-offset-4 hover:no-underline">the release page</a> instead.
+        </p>
       ) : (
         <>
           <div>
-            {pageReleases.map((release, i) => (
-              <ReleaseCard
-                key={release.id}
-                release={release}
-                isLatest={safePage === 0 && i === 0}
-                userArch={userArch}
-              />
+            {windowsReleases.slice(0, shown).map((release, i) => (
+              <ReleaseCard key={release.id} release={release} isLatest={i === 0} userArch={userArch} />
             ))}
           </div>
 
-          {pageCount > 1 && (
-            <div className="flex items-center justify-center gap-1 pt-6 mt-2 border-t border-[#0D0D0D]">
-              <Button
-                onClick={() => setPage((p) => Math.max(0, p - 1))}
-                disabled={safePage === 0}
-                aria-label="previous page"
-                size="icon-sm"
-                variant="ghost"
-              >
-                <ChevronLeft />
-              </Button>
-              {Array.from({ length: pageCount }, (_, i) => (
-                <Button
-                  key={i}
-                  onClick={() => setPage(i)}
-                  size="sm"
-                  variant={i === safePage ? "primary" : "ghost"}
-                  className="min-w-8"
-                >
-                  {i + 1}
-                </Button>
-              ))}
-              <Button
-                onClick={() => setPage((p) => Math.min(pageCount - 1, p + 1))}
-                disabled={safePage === pageCount - 1}
-                aria-label="next page"
-                size="icon-sm"
-                variant="ghost"
-              >
-                <ChevronRight />
-              </Button>
+          {more > 0 && (
+            <div className="border-t-2 border-[#0D0D0D] pt-8 text-center">
+              <button type="button" onClick={() => setShown((n) => n + PAGE_SIZE)} className="pixel-btn pixel-btn-sm bg-white">
+                {shown === 1 ? "show older versions" : "show more"}
+              </button>
             </div>
           )}
         </>

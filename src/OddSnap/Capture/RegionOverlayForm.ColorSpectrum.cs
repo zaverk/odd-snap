@@ -2,7 +2,6 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using OddSnap.Helpers;
-using OddSnap.Models;
 
 namespace OddSnap.Capture;
 
@@ -12,54 +11,24 @@ namespace OddSnap.Capture;
 /// </summary>
 public sealed partial class RegionOverlayForm
 {
-    private const int ColorPopupPadding = 12;
-    private const int ColorSpectrumWidth = 232;
-    private const int ColorSpectrumHeight = 150;
-    private const int ColorHueHeight = 12;
-    private const int ColorPopupGap = 12;
-    private const int ColorRowHeight = 24;
-    private const int ColorSwatchGap = 8;
+    private static int ColorPopupPadding => UiChrome.ScaleInt(12);
+    private static int ColorSpectrumWidth => UiChrome.ScaleInt(232);
+    private static int ColorSpectrumHeight => UiChrome.ScaleInt(150);
+    private static int ColorHueHeight => UiChrome.ScaleInt(12);
+    private static int ColorPopupGap => UiChrome.ScaleInt(12);
+    private static int ColorRowHeight => UiChrome.ScaleInt(24);
+    private static int ColorSwatchGap => UiChrome.ScaleInt(8);
 
     private float _pickerHue;
     private float _pickerSat = 1f;
     private float _pickerVal = 1f;
     private bool _colorDragSpectrum;
     private bool _colorDragHue;
-    private bool _colorDragWidth;
-
-    private const int ColorWidthPreviewSize = ColorRowHeight;
-    private const int ColorWidthValueWidth = 44;
-
-    /// <summary>Tool whose stroke width the popup's width slider edits, or null to hide the slider.</summary>
-    private string? ColorPopupStrokeToolId => _colorPickerForText && _isTyping ? null : CurrentStrokeToolId;
 
     private Size ColorPopupSize => new(
         ColorSpectrumWidth + ColorPopupPadding * 2,
         ColorPopupPadding * 2 + ColorSpectrumHeight + ColorPopupGap + ColorHueHeight +
-        ColorPopupGap + ColorRowHeight + ColorPopupGap + ColorRowHeight +
-        (ColorPopupStrokeToolId is null ? 0 : ColorPopupGap + ColorRowHeight));
-
-    /// <summary>Stroke width row under the saved colors: preview dot, slider, value.</summary>
-    private Rectangle ColorWidthRowRect
-    {
-        get
-        {
-            var row = ColorValueRowRect;
-            int y = row.Bottom + ColorPopupGap + ColorRowHeight + ColorPopupGap;
-            return new Rectangle(row.X, y, ColorSpectrumWidth, ColorRowHeight);
-        }
-    }
-
-    private Rectangle ColorWidthTrackRect
-    {
-        get
-        {
-            var row = ColorWidthRowRect;
-            int left = row.X + ColorWidthPreviewSize + 10;
-            int right = row.Right - ColorWidthValueWidth - 8;
-            return new Rectangle(left, row.Y + row.Height / 2 - 2, Math.Max(10, right - left), 4);
-        }
-    }
+        ColorPopupGap + ColorRowHeight + ColorPopupGap + ColorRowHeight + (ShowsLineRow ? ColorPopupGap + LineRowHeight : 0));
 
     private Rectangle ColorSpectrumRect => new(
         _colorPickerRect.X + ColorPopupPadding, _colorPickerRect.Y + ColorPopupPadding,
@@ -173,68 +142,12 @@ public sealed partial class RegionOverlayForm
             using var outline = new Pen(UiChrome.SurfaceBorderStrong, 1f);
             g.DrawPath(outline, savePath);
         }
-        using (var glyphFont = new Font("Segoe Fluent Icons", 9f, GraphicsUnit.Point))
+        using (var glyphFont = UiChrome.IconFont(9f))
             g.DrawString("", glyphFont, SketchRenderer.GetToolColorBrush(UiChrome.SurfaceTextPrimary), saveRect, _iconFmt);
 
-        if (ColorPopupStrokeToolId is { } strokeToolId)
-            PaintColorWidthRow(g, GetStrokeWidth(strokeToolId));
-
+        if (ShowsLineRow)
+            PaintLineRow(g);
         g.SmoothingMode = SmoothingMode.Default;
-    }
-
-    private void PaintColorWidthRow(Graphics g, float width)
-    {
-        var row = ColorWidthRowRect;
-
-        // Preview: a dot as thick as the stroke, capped to the cell.
-        var cell = new Rectangle(row.X, row.Y, ColorWidthPreviewSize, ColorWidthPreviewSize);
-        using (var cellPath = RRect(cell, 4))
-        {
-            g.FillPath(SketchRenderer.GetToolColorBrush(UiChrome.SurfaceHover), cellPath);
-            using var outline = new Pen(UiChrome.SurfaceBorderStrong, 1f);
-            g.DrawPath(outline, cellPath);
-        }
-        float dot = Math.Min(width, ColorWidthPreviewSize - 6);
-        g.FillEllipse(SketchRenderer.GetToolColorBrush(_toolColor),
-            cell.X + (cell.Width - dot) / 2f, cell.Y + (cell.Height - dot) / 2f, dot, dot);
-
-        // Track, filled up to the value, and its thumb.
-        var track = ColorWidthTrackRect;
-        float t = (width - StrokeWidthDefaults.Min) / (StrokeWidthDefaults.Max - StrokeWidthDefaults.Min);
-        float thumbX = track.X + t * track.Width;
-        using (var trackPath = RRect(track, 2))
-            g.FillPath(SketchRenderer.GetToolColorBrush(UiChrome.SurfaceBorderStrong), trackPath);
-        if (thumbX > track.X + 1)
-        {
-            using var filledPath = RRect(new RectangleF(track.X, track.Y, thumbX - track.X, track.Height), 2);
-            g.FillPath(SketchRenderer.GetToolColorBrush(UiChrome.SystemAccent), filledPath);
-        }
-        DrawColorHandle(g, thumbX, track.Y + track.Height / 2f, 6f);
-
-        // Value.
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        string text = $"{width:0} px";
-        var font = GetPickerSearchFont();
-        var size = g.MeasureString(text, font);
-        g.DrawString(text, font, SketchRenderer.GetToolColorBrush(UiChrome.SurfaceTextPrimary),
-            row.Right - size.Width, row.Y + (row.Height - size.Height) / 2f);
-        g.TextRenderingHint = TextRenderingHint.SystemDefault;
-    }
-
-    private void UpdateColorPopupStrokeWidthFromPointer(Point p)
-    {
-        if (ColorPopupStrokeToolId is not { } toolId)
-            return;
-
-        var track = ColorWidthTrackRect;
-        float t = Math.Clamp((p.X - track.X) / (float)Math.Max(1, track.Width), 0f, 1f);
-        float before = GetStrokeWidth(toolId);
-        SetStrokeWidth(toolId, StrokeWidthDefaults.Min + t * (StrokeWidthDefaults.Max - StrokeWidthDefaults.Min));
-        if (GetStrokeWidth(toolId) != before)
-        {
-            Invalidate(InflateForRepaint(GetColorPickerBounds(), 12));
-            RefreshToolbar();
-        }
     }
 
     private static void DrawColorHandle(Graphics g, float cx, float cy, float radius)
@@ -252,18 +165,10 @@ public sealed partial class RegionOverlayForm
         var size = ColorPopupSize;
         if (_colorPickerForText && _isTyping && _textColorBtnRect.Width > 0)
         {
-            // Drop down from the text toolbar's color button.
-            var anchor = Rectangle.Round(_textColorBtnRect);
-            var client = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
-            int x = Math.Clamp(anchor.X, client.Left + 4, Math.Max(client.Left + 4, client.Right - size.Width - 4));
-            int y = anchor.Bottom + 6;
-            if (y + size.Height > client.Bottom - 4)
-                y = Math.Max(client.Top + 4, anchor.Y - size.Height - 6);
-            return new Rectangle(x, y, size.Width, size.Height);
+            return PositionPopupFromTextToolbar(_textColorBtnRect, size);
         }
 
-        var colorBtn = _toolbarButtons.Length > ColorButtonIndex ? _toolbarButtons[ColorButtonIndex] : Rectangle.Empty;
-        return PositionPopupFromAnchor(colorBtn, size.Width, size.Height);
+        return PositionPopupFromAnchor(GetToolbarPopupAnchor(ColorButtonIndex), size.Width, size.Height);
     }
 
     private Rectangle GetSaveColorButtonRect() => GetColorSlotRect(_savedColors.Count);
@@ -303,17 +208,8 @@ public sealed partial class RegionOverlayForm
             return true;
         }
 
-        if (ColorPopupStrokeToolId is not null)
-        {
-            var widthTrack = ColorWidthTrackRect;
-            widthTrack.Inflate(8, 10);
-            if (widthTrack.Contains(p))
-            {
-                _colorDragWidth = true;
-                UpdateColorPopupStrokeWidthFromPointer(p);
-                return true;
-            }
-        }
+        if (ShowsLineRow && HandleLineRowClick(p))
+            return true;
 
         if (GetSaveColorButtonRect().Contains(p))
         {
@@ -362,12 +258,6 @@ public sealed partial class RegionOverlayForm
     /// <summary>Handles spectrum/hue dragging. Returns true while a drag is in progress.</summary>
     private bool HandleColorPickerDrag(Point p)
     {
-        if (_colorDragWidth)
-        {
-            UpdateColorPopupStrokeWidthFromPointer(p);
-            return true;
-        }
-
         if (!_colorDragSpectrum && !_colorDragHue)
             return false;
 
@@ -377,12 +267,11 @@ public sealed partial class RegionOverlayForm
 
     private bool EndColorPickerDrag()
     {
-        if (!_colorDragSpectrum && !_colorDragHue && !_colorDragWidth)
+        if (!_colorDragSpectrum && !_colorDragHue)
             return false;
 
         _colorDragSpectrum = false;
         _colorDragHue = false;
-        _colorDragWidth = false;
         return true;
     }
 
@@ -412,6 +301,10 @@ public sealed partial class RegionOverlayForm
             UpdateTextBoxStyle();
             Invalidate(InflateForRepaint(Rectangle.Round(GetActiveTextRect()), 16));
         }
+        else if (PickedDrawing is { } picked)
+        {
+            ReplaceSelectedDrawing(WithColor(picked, _toolColor), "color");
+        }
 
         Invalidate(InflateForRepaint(GetColorPickerBounds(), 12));
         RefreshToolbar();
@@ -421,8 +314,8 @@ public sealed partial class RegionOverlayForm
     {
         if (!_colorPickerRect.Contains(p)) return false;
         if (ColorSpectrumRect.Contains(p) || ColorHueRect.Contains(p)) return true;
-        if (ColorPopupStrokeToolId is not null && Rectangle.Inflate(ColorWidthTrackRect, 8, 10).Contains(p)) return true;
         if (GetSaveColorButtonRect().Contains(p)) return true;
+        if (ShowsLineRow && GetLineRowButtonAt(p) >= 0) return true;
         for (int i = 0; i < _savedColors.Count; i++)
             if (GetColorPickerSwatchRect(i).Contains(p))
                 return true;

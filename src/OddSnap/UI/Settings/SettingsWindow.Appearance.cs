@@ -27,9 +27,9 @@ public partial class SettingsWindow
         // Surfaces use the app-wide brushes, which follow the Windows 11 theme
         // (see Theme.ApplyTo), so this window matches the controls inside it.
         OuterBorder.SetResourceReference(Border.BackgroundProperty, "ThemeWindowBackgroundBrush");
-        OuterBorder.SetResourceReference(Border.BorderBrushProperty, "ThemeWindowBorderBrush");
-        Icon = ThemedLogo.Square(32);
-        SidebarLogo.Source = ThemedLogo.Square(30);
+        ApplyNativeSettingsFrame();
+        Icon = AppLogo.Icon;
+        SidebarLogo.Source = AboutLogo.Source = AppLogo.Picture;
         SetResourceReference(ForegroundProperty, "ThemeTextPrimaryBrush");
         UiScale.ApplyToWindow(this, OuterBorder, scaleWindowBounds: true);
 
@@ -128,8 +128,10 @@ public partial class SettingsWindow
         SaveHistoryCheck.IsChecked = s.SaveHistory;
         ShowRecentCapturesCheck.IsChecked = s.ShowRecentCapturesAfterCapture;
         OpenEditorAfterCaptureCheck.IsChecked = s.OpenEditorAfterCapture;
+        KeepDrawingsCheck.IsChecked = s.KeepDrawingsChangeable;
         WriteDiagnosticLogsCheck.IsChecked = s.WriteDiagnosticLogs;
         FastCaptureCheck.IsChecked = s.FastCapture;
+        LoadPrivateInfoSettings();
         HistoryRetentionCombo.SelectedIndex = (int)s.HistoryRetention;
         ImageSearchFileNameCheck.IsChecked = (s.ImageSearchSources & ImageSearchSourceOptions.FileName) != 0;
         ImageSearchOcrCheck.IsChecked = (s.ImageSearchSources & ImageSearchSourceOptions.OcrText) != 0;
@@ -167,12 +169,12 @@ public partial class SettingsWindow
         RecordingFormatCombo.SelectedIndex = (int)s.RecordingFormat;
         RecordingQualityCombo.SelectedIndex = (int)s.RecordingQuality;
         SelectRecordingFps(s.RecordingFormat == RecordingFormat.GIF ? s.GifFps : s.RecordingFps);
-        RecordShowCursorCheck.IsChecked = s.ShowCursor;
-        RefreshFfmpegStatus();
         RecordMicCheck.IsChecked = s.RecordMicrophone;
         RecordDesktopAudioCheck.IsChecked = s.RecordDesktopAudio;
-        TryLoadSettingsSection("settings.populate-audio-devices", PopulateAudioDevices);
+        _recordingDevicesListed = false; // listed when the Recording page is shown
         TryLoadSettingsSection("settings.load-webcam", LoadWebcamSettings);
+        TryLoadSettingsSection("settings.load-recording-extras", LoadRecordingExtras);
+        TryLoadSettingsSection("settings.load-backdrop", LoadBackdropSettings);
 
         double dur = s.ToastDurationSeconds;
         int durIdx = dur switch { 1.5 => 0, 2.0 => 1, 2.5 => 2, 3.0 => 3, 4.0 => 4, 5.0 => 5, _ => 2 };
@@ -194,11 +196,9 @@ public partial class SettingsWindow
         AutoUploadVideosCheck.IsChecked = s.AutoUploadVideos;
         TryLoadSettingsSection("settings.load-upload-settings", () => LoadUploadSettingsIntoUi(s.ImageUploadSettings));
         TryLoadSettingsSection("settings.load-sticker-settings", () => LoadStickerSettingsIntoUi(s.StickerUploadSettings));
-        TryLoadSettingsSection("settings.load-upscale-settings", () => LoadUpscaleSettingsIntoUi(s.UpscaleUploadSettings));
         UpdateUploadSettingsVisibility();
-        UpdateUploadTabVisibility();
+        UpdateUploadDestinationList();
         VersionText.Text = $"OddSnap {UpdateService.GetCurrentVersionLabel()}";
-        TryLoadSettingsSection("settings.populate-tool-toggles", PopulateToolToggles);
         TryLoadSettingsSection("settings.update-capture-format-controls", UpdateCaptureFormatControls);
         TryLoadSettingsSection("settings.update-recording-format-visibility", UpdateRecordingFormatVisibility);
 
@@ -224,9 +224,6 @@ public partial class SettingsWindow
 
     internal static readonly (string id, string label, char icon)[] ExtraTools =
         ToolListBuilder.ExtraTools;
-
-    private void PopulateToolToggles() =>
-        ToolListBuilder.Build(ToolTogglePanel, _settingsService, this, () => HotkeyChanged?.Invoke());
 
     private void PopulateInterfaceLanguageOptions()
     {
@@ -384,6 +381,7 @@ public partial class SettingsWindow
     {
         InvalidateHistoryCategoryCaches();
         ResetMaterializedImageHistory();
+        _historyImageCacheReady = false; // or History would show the emptied list
     }
 
     /// <summary>
@@ -497,10 +495,10 @@ public partial class SettingsWindow
         SettingsPanel.Visibility = SettingsTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         ToastPanel.Visibility = ToastTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         HotkeysPanel.Visibility = HotkeysTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-        ToolbarPanel.Visibility = ToolbarTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         CapturePanel.Visibility = CaptureTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         RecordingPanel.Visibility = RecordingTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         OcrPanel.Visibility = OcrTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+        StickerSettingsPanel.Visibility = StickersTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         HistoryPanel.Visibility = HistoryTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         UploadsPanel.Visibility = UploadsTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
         AboutPanel.Visibility = AboutTab.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
@@ -514,22 +512,41 @@ public partial class SettingsWindow
 
         if (HistoryTab.IsChecked == true)
             ScheduleHistoryTabLoad(preserveTransientState: true);
-        if (UploadsTab.IsChecked == true)
-            UpdateUploadTabVisibility();
         if (OcrTab.IsChecked == true)
             LoadOcrTab();
+        if (RecordingTab.IsChecked == true)
+            ListRecordingDevices();
+        if (AboutTab.IsChecked == true)
+            LoadDependencies();
         UpdateHistoryMonitorState();
 
         // The panel that just became visible may have been built while hidden.
         // Localize just that page (the title is translated above); walking the
         // whole window on every page switch made navigation feel slow.
         if (_settingsService is not null && IsLoaded && GetSelectedSettingsPanel() is { } panel)
+        {
             LocalizationService.ApplyTo(panel, _settingsService.Settings.InterfaceLanguage);
+            // A page shown for the first time only creates its switches' On/Off labels during layout.
+            if (_localizedSettingsPanels.Add(panel) && LocalizationService.CurrentLanguageCode != LocalizationService.DefaultLanguageCode)
+            {
+                panel.UpdateLayout();
+                LocalizationService.ApplyTo(panel, _settingsService.Settings.InterfaceLanguage);
+            }
+            int tabIndex = NavItems.Children.OfType<System.Windows.Controls.RadioButton>().ToList().FindIndex(item => item.IsChecked == true);
+            if (!ReferenceEquals(panel, _shownSettingsPanel))
+                PageTransition.EnterPage(panel, forward: tabIndex > _shownSettingsTabIndex);
+            _shownSettingsPanel = panel;
+            _shownSettingsTabIndex = tabIndex;
+        }
     }
+
+    private FrameworkElement? _shownSettingsPanel;
+    private int _shownSettingsTabIndex;
+    private readonly HashSet<FrameworkElement> _localizedSettingsPanels = [];
 
     private FrameworkElement? GetSelectedSettingsPanel()
     {
-        foreach (var panel in new FrameworkElement[] { SettingsPanel, ToastPanel, HotkeysPanel, ToolbarPanel, CapturePanel, RecordingPanel, OcrPanel, HistoryPanel, UploadsPanel, AboutPanel })
+        foreach (var panel in new FrameworkElement[] { SettingsPanel, ToastPanel, HotkeysPanel, CapturePanel, RecordingPanel, OcrPanel, StickerSettingsPanel, HistoryPanel, UploadsPanel, AboutPanel })
             if (panel.Visibility == Visibility.Visible)
                 return panel;
         return null;
@@ -537,16 +554,29 @@ public partial class SettingsWindow
 
     private string GetSelectedSettingsPageTitle()
     {
-        if (ToastTab.IsChecked == true) return "Toast";
+        if (ToastTab.IsChecked == true) return "Previews";
         if (HotkeysTab.IsChecked == true) return "Tools";
-        if (ToolbarTab.IsChecked == true) return "Toolbar";
         if (CaptureTab.IsChecked == true) return "Capture";
         if (RecordingTab.IsChecked == true) return "Recording";
         if (OcrTab.IsChecked == true) return "OCR";
+        if (StickersTab.IsChecked == true) return "Stickers";
         if (HistoryTab.IsChecked == true) return "History";
         if (UploadsTab.IsChecked == true) return "Uploads";
         if (AboutTab.IsChecked == true) return "About";
         return "General";
+    }
+
+    private void HistorySubTabChanged(object sender, RoutedEventArgs e)
+    {
+        if (!IsInitialized)
+            return;
+
+        bool showSettings = HistorySettingsSubTab.IsChecked == true;
+        FrameworkElement view = showSettings ? HistorySettingsView : HistoryCapturesView;
+        HistorySettingsView.Visibility = showSettings ? Visibility.Visible : Visibility.Collapsed;
+        HistoryCapturesView.Visibility = showSettings ? Visibility.Collapsed : Visibility.Visible;
+        if (IsLoaded)
+            PageTransition.EnterTab(view, forward: showSettings);
     }
 
     private void HistoryCategoryCombo_Changed(object sender, SelectionChangedEventArgs e)
@@ -567,12 +597,6 @@ public partial class SettingsWindow
 
         comboBox.IsDropDownOpen = true;
         e.Handled = true;
-    }
-
-    private void UploadSubTabChanged(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded) return;
-        UpdateUploadTabVisibility();
     }
 
     private void LoadCurrentHistoryTab(bool preserveTransientState = false)

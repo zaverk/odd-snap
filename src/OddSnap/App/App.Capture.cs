@@ -58,13 +58,45 @@ public partial class App
 
     private sealed class PersistedCaptureResult
     {
+        public bool PrivateInfoCheckFailed { get; init; }
         public required Bitmap Output { get; init; }
         public string? FilePath { get; init; }
         public Services.HistoryEntry? HistoryEntry { get; init; }
     }
 
-    private void LaunchGifRecording()
+    /// <summary>What a recording in one format uses: its file, frame rate, sound and camera.</summary>
+    private RecordingTarget CreateRecordingTarget(AppSettings s, RecordingFormat format)
     {
+        bool video = format != RecordingFormat.GIF;
+        string extension = format switch { RecordingFormat.MP4 => ".mp4", RecordingFormat.WebM => ".webm", RecordingFormat.MKV => ".mkv", _ => ".gif" };
+        string saveRoot = video ? Path.Combine(s.SaveDirectory, "Videos") : s.SaveDirectory;
+        string saveDir = s.SaveInMonthlyFolders ? Helpers.CaptureSavePath.GetMonthDirectory(saveRoot) : saveRoot;
+        string fileName = $"{Helpers.FileNameTemplate.Format(s.FileNameTemplate, 0, 0, _captureForegroundProcessName)}{extension}";
+        return new RecordingTarget(
+            format,
+            video ? s.RecordingFps : s.GifFps,
+            Helpers.CaptureSavePath.GetAvailablePath(Path.Combine(saveDir, fileName)),
+            video && s.RecordMicrophone,
+            video && s.RecordDesktopAudio,
+            video && s.RecordWebcam ? new WebcamOptions(s.WebcamDeviceId, s.WebcamPosition, s.WebcamSize) : null);
+    }
+
+    private void LaunchRecording(RecordingFormat format)
+    {
+        bool hasFfmpeg = VideoRecorder.FindFfmpeg() is not null;
+        if (format != RecordingFormat.GIF && !hasFfmpeg)
+        {
+            ResetCapturing();
+            _ = TryPostToAppDispatcher(() =>
+            {
+                if (FfmpegInstaller.IsInstalling)
+                    ToastWindow.Show("Installing FFmpeg", "Try again when it is ready.");
+                else
+                    ToastWindow.ShowActionable("Video recording needs FFmpeg", "It is free and only has to be installed once. GIF works without it.", "Install FFmpeg", () => _ = FfmpegInstaller.InstallAsync(), warning: true);
+            }, DispatcherPriority.Normal, "capture.recording-ffmpeg-missing");
+            return;
+        }
+
         var thread = new Thread(() =>
         {
             Bitmap? selectionScreenshot = null;
@@ -79,28 +111,18 @@ public partial class App
                 selectionScreenshot = capture.Bitmap;
                 var bounds = capture.Bounds;
                 var s = settings;
-                var fmt = s.RecordingFormat;
-
-                string baseDir = s.SaveDirectory;
-                string ext = fmt switch { RecordingFormat.MP4 => ".mp4", RecordingFormat.WebM => ".webm", RecordingFormat.MKV => ".mkv", _ => ".gif" };
-                string saveRoot = fmt == RecordingFormat.GIF ? baseDir : Path.Combine(baseDir, "Videos");
-                string saveDir = s.SaveInMonthlyFolders
-                    ? Helpers.CaptureSavePath.GetMonthDirectory(saveRoot)
-                    : saveRoot;
-                Directory.CreateDirectory(saveDir);
-                string fileName = $"{Helpers.FileNameTemplate.Format(s.FileNameTemplate, 0, 0, _captureForegroundProcessName)}{ext}";
-                string savePath = Helpers.CaptureSavePath.GetAvailablePath(Path.Combine(saveDir, fileName));
+                var target = CreateRecordingTarget(s, format);
                 int maxH = s.RecordingQuality switch { RecordingQuality.P1080 => 1080, RecordingQuality.P720 => 720, RecordingQuality.P480 => 480, _ => 0 };
-                int fps = fmt == RecordingFormat.GIF ? s.GifFps : s.RecordingFps;
-
-                bool recMic = fmt != RecordingFormat.GIF && s.RecordMicrophone;
-                bool recDesktop = fmt != RecordingFormat.GIF && s.RecordDesktopAudio;
-                form = new RecordingForm(selectionScreenshot, bounds, fps, savePath, fmt, maxH,
-                    showCursor, recMic, s.MicrophoneDeviceId, recDesktop, s.DesktopAudioDeviceId,
-                    s.ShowCaptureMagnifier, s.WindowDetection,
-                    fmt != RecordingFormat.GIF && s.RecordWebcam
-                        ? new WebcamOptions(s.WebcamDeviceId, s.WebcamPosition, s.WebcamSize)
-                        : null);
+                form = new RecordingForm(selectionScreenshot, bounds, target.Fps, target.SavePath, target.Format, maxH,
+                    showCursor, target.RecordMicrophone, s.MicrophoneDeviceId, target.RecordDesktopAudio, s.DesktopAudioDeviceId,
+                    s.ShowCaptureMagnifier, s.WindowDetection, target.Webcam)
+                {
+                    Trim = s.TrimRecordings ? (s.TrimRecordingStartSeconds, s.TrimRecordingEndSeconds) : default,
+                    ShowClicks = s.ShowClicksInRecordings,
+                    ShownKeys = s.ShowKeysInRecordings ? s.RecordingKeys : null,
+                    // Every other format needs FFmpeg, so without it there is nothing to switch to.
+                    TargetForFormat = hasFfmpeg ? choice => CreateRecordingTarget(s, choice) : null
+                };
                 selectionScreenshot = null;
 
                 form.Shown += (_, _) =>
@@ -121,9 +143,14 @@ public partial class App
 
                 form.RecordingCompleted += (path, firstFrame) =>
                 {
-                    if (!TryPostToAppDispatcher(() =>
+                    if (!TryPostToAppDispatcherAsync(async () =>
                     {
                         _trayIcon?.UpdateRecordingState(false);
+                        bool edited = false;
+                        if (s.OpenEditorAfterRecording)
+                            (path, edited) = await EditNewRecordingAsync(path);
+                        if (!edited)
+                            await FinishRecordingAsync(path);
 
                         Services.HistoryEntry? historyEntry = null;
                         try
@@ -234,12 +261,6 @@ public partial class App
                 if (!TryPostToAppDispatcher(() =>
                 {
                     ResetCapturing();
-                    if (ex is FfmpegMissingException)
-                    {
-                        ShowFfmpegMissing();
-                        return;
-                    }
-
                     ShowCaptureProcessingFailed(
                         "Recording error",
                         "OddSnap could not start recording. Try again, or check Settings -> Recording.",
@@ -256,7 +277,7 @@ public partial class App
         thread.Start();
     }
 
-    private void LaunchScrollingCapture()
+    private void LaunchScrollingCapture(bool copyOnly = false)
     {
         var thread = new Thread(() =>
         {
@@ -278,7 +299,7 @@ public partial class App
                 {
                     if (!TryPostToAppDispatcher(() =>
                     {
-                        HandleCaptureResult(result);
+                        HandleCaptureResult(result, copyOnly: copyOnly);
                         ScheduleIdleMemoryTrim();
                     }, DispatcherPriority.Normal, "capture.scrolling-completed-post"))
                     {
@@ -341,13 +362,13 @@ public partial class App
         thread.Start();
     }
 
-    private void CaptureFullscreenNow()
+    private void CaptureFullscreenNow(bool copyOnly)
     {
         Bitmap? bmp = null;
         try
         {
             (bmp, _) = ScreenCapture.CaptureAllScreens(_settingsService!.Settings.ShowCursor);
-            HandleCaptureResult(bmp);
+            HandleCaptureResult(bmp, copyOnly: copyOnly);
             bmp = null;
         }
         catch (Exception ex)
@@ -361,7 +382,7 @@ public partial class App
         }
     }
 
-    private void CaptureActiveWindowNow()
+    private void CaptureActiveWindowNow(bool copyOnly)
     {
         Bitmap? bmp = null;
         try
@@ -390,7 +411,7 @@ public partial class App
             }
 
             bmp = ScreenCapture.CaptureRegion(captureRegion, _settingsService!.Settings.ShowCursor);
-            HandleCaptureResult(bmp);
+            HandleCaptureResult(bmp, copyOnly: copyOnly);
             bmp = null;
         }
         catch (Exception ex)
@@ -414,7 +435,8 @@ public partial class App
             if (region.Width <= 1 || region.Height <= 1)
             {
                 ResetCapturing();
-                ToastWindow.ShowError("No previous region", "Take a region screenshot first, then use this hotkey again.");
+                ToastWindow.ShowActionable("No previous region", "Take a region screenshot first, then use this hotkey again.",
+                    "Start Region Capture", OnHotkeyPressed, warning: true);
                 return;
             }
 
@@ -433,20 +455,20 @@ public partial class App
         }
     }
 
-    private void LaunchOverlay(CaptureMode initialMode, bool useAiRedirect = false)
+    private void LaunchOverlay(CaptureMode initialMode, bool useAiRedirect = false, bool copyOnly = false)
     {
         Interlocked.Exchange(ref _captureRequestedTimestamp, PerformanceTrace.Timestamp());
-        LaunchWithDelay(() => LaunchOverlayNow(initialMode, useAiRedirect));
+        LaunchWithDelay(() => LaunchOverlayNow(initialMode, useAiRedirect, copyOnly));
     }
 
-    private void LaunchOverlayNow(CaptureMode initialMode, bool useAiRedirect = false)
+    private void LaunchOverlayNow(CaptureMode initialMode, bool useAiRedirect, bool copyOnly)
     {
         var requestedAt = Interlocked.Exchange(ref _captureRequestedTimestamp, 0);
         if (requestedAt == 0)
             requestedAt = PerformanceTrace.Timestamp();
         try
         {
-            CaptureOverlayThread.Post(() => RunOverlayCaptureSession(initialMode, useAiRedirect, requestedAt));
+            CaptureOverlayThread.Post(() => RunOverlayCaptureSession(initialMode, useAiRedirect, copyOnly, requestedAt));
         }
         catch (Exception ex)
         {
@@ -458,50 +480,34 @@ public partial class App
         }
     }
 
-    /// <param name="editorImage">When set, the overlay edits this image instead of the screen (owned and disposed here).</param>
-    private void RunOverlayCaptureSession(CaptureMode initialMode, bool useAiRedirect, long requestedAt, Bitmap? editorImage = null)
+    private void RunOverlayCaptureSession(CaptureMode initialMode, bool useAiRedirect, bool copyOnly, long requestedAt)
     {
         Bitmap? screenshot = null;
         (Bitmap Image, System.Drawing.Point Location)? capturedCursor = null;
-        bool isEditor = editorImage is not null;
-        var editorRect = Rectangle.Empty;
         try
         {
-            Rectangle bounds;
-            if (editorImage is not null)
-            {
-                (screenshot, bounds, editorRect) = BuildEditorCanvas(editorImage);
-                editorImage.Dispose();
-                editorImage = null;
-            }
-            else
-            {
-                var screenshotStarted = PerformanceTrace.Timestamp();
-                // The cursor is kept apart from the screenshot so the toolbar can add or remove it.
-                var (bmp, captureBounds) = _settingsService!.Settings.OverlayCaptureAllMonitors
-                    ? ScreenCapture.CaptureAllScreensLowLatency(includeCursor: false)
-                    : ScreenCapture.CaptureCurrentScreenLowLatency(includeCursor: false);
-                screenshot = bmp;
-                bounds = captureBounds;
-                capturedCursor = ScreenCapture.TryCaptureCursor(captureBounds);
-                PerformanceTrace.LogIfSlow(
-                    "perf.capture.overlay-screenshot",
-                    screenshotStarted,
-                    TimeSpan.FromMilliseconds(80),
-                    $"{bounds.Width}x{bounds.Height} mode={initialMode}");
-            }
+            var screenshotStarted = PerformanceTrace.Timestamp();
+            // The cursor is kept apart from the screenshot so the toolbar can add or remove it.
+            (screenshot, var bounds) = _settingsService!.Settings.OverlayCaptureAllMonitors
+                ? ScreenCapture.CaptureAllScreensLowLatency(includeCursor: false)
+                : ScreenCapture.CaptureCurrentScreenLowLatency(includeCursor: false);
+            capturedCursor = ScreenCapture.TryCaptureCursor(bounds);
+            PerformanceTrace.LogIfSlow(
+                "perf.capture.overlay-screenshot",
+                screenshotStarted,
+                TimeSpan.FromMilliseconds(80),
+                $"{bounds.Width}x{bounds.Height} mode={initialMode}");
 
             var overlay = new RegionOverlayForm(
                 screenshot,
                 bounds,
                 initialMode,
-                isEditor ? WindowDetectionMode.Off : _settingsService!.Settings.WindowDetection,
+                _settingsService!.Settings.WindowDetection,
                 _settingsService!.Settings.CenterSelectionAspectRatio)
             {
                 ShowCrosshairGuides = _settingsService!.Settings.ShowCrosshairGuides,
                 EditSelectionBeforeCapture = _settingsService.Settings.EditSelectionBeforeCapture,
-                DetectWindows = !isEditor && _settingsService.Settings.DetectWindows,
-                EditorBounds = editorRect,
+                DetectWindows = _settingsService.Settings.DetectWindows,
                 ShowCaptureMagnifier = _settingsService.Settings.ShowCaptureMagnifier,
                 AnnotationStrokeShadow = _settingsService.Settings.AnnotationStrokeShadow,
                 CaptureDockSide = _settingsService.Settings.CaptureDockSide,
@@ -534,49 +540,34 @@ public partial class App
                     "perf.capture.overlay-shown",
                     requestedAt,
                     $"{bounds.Width}x{bounds.Height} mode={initialMode}");
-                if (isEditor)
-                {
-                    _ = TryPostToAppDispatcher(
-                        () => ToastWindow.Show("Editing image", "Press Enter to save, or Esc to cancel."),
-                        DispatcherPriority.Background,
-                        "editor.hint-post");
-                }
             };
 
             overlay.RegionSelected += sel =>
             {
                 overlay.Hide();
-                if (isEditor)
-                {
-                    // Keep the result inside the image (a crop drawn past its edge stops at the edge).
-                    var inside = Rectangle.Intersect(sel, editorRect);
-                    sel = inside.Width > 1 && inside.Height > 1 ? inside : editorRect;
-                }
                 using var annotated = overlay.RenderAnnotatedBitmap();
                 var cropped = ScreenCapture.CropRegion(annotated, sel);
+                var document = overlay.CreateDocument(sel);
                 overlay.Close();
-                if (!isEditor)
+                try
                 {
-                    try
-                    {
-                        Helpers.LastCaptureRegion.Store(
-                            _settingsService.Settings,
-                            new Rectangle(sel.X + bounds.X, sel.Y + bounds.Y, sel.Width, sel.Height));
-                        _settingsService.Save();
-                    }
-                    catch (Exception ex)
-                    {
-                        AppDiagnostics.LogWarning("capture.last-region-save", $"Could not persist the last capture region: {ex.Message}", ex);
-                    }
+                    Helpers.LastCaptureRegion.Store(
+                        _settingsService.Settings,
+                        new Rectangle(sel.X + bounds.X, sel.Y + bounds.Y, sel.Width, sel.Height));
+                    _settingsService.Save();
                 }
-                HandleCaptureOrOpenEditor(cropped, useAiRedirect, isEditor, overlay.FinishIntent);
+                catch (Exception ex)
+                {
+                    AppDiagnostics.LogWarning("capture.last-region-save", $"Could not persist the last capture region: {ex.Message}", ex);
+                }
+                HandleCaptureOrOpenEditor(cropped, useAiRedirect, copyOnly, document, overlay.FinishIntent);
             };
 
             overlay.FreeformSelected += fbmp =>
             {
                 overlay.Hide();
                 overlay.Close();
-                HandleCaptureOrOpenEditor(fbmp, useAiRedirect, isEditor);
+                HandleCaptureOrOpenEditor(fbmp, useAiRedirect, copyOnly);
             };
 
             overlay.OcrRegionSelected += sel =>
@@ -658,26 +649,44 @@ public partial class App
                 {
                     try
                     {
+                        var settings = _settingsService!.Settings.StickerUploadSettings;
+                        string? setupMessage = settings.Provider switch
+                        {
+                            StickerProvider.LocalCpu when !LocalStickerEngineService.IsModelDownloaded(settings.GetActiveLocalEngine()) =>
+                                "Go to Settings > Stickers and select Download model.",
+                            StickerProvider.LocalCpu when !await RembgRuntimeService.IsRuntimeReadyAsync(settings.LocalExecutionProvider) =>
+                                "Go to Settings > Stickers and select Set up model.",
+                            StickerProvider.RemoveBg when string.IsNullOrWhiteSpace(settings.RemoveBgApiKey) =>
+                                "Add your Remove.bg API key in Settings > Stickers.",
+                            StickerProvider.Photoroom when string.IsNullOrWhiteSpace(settings.PhotoroomApiKey) =>
+                                "Add your Photoroom API key in Settings > Stickers.",
+                            StickerProvider.None => "Choose a sticker provider in Settings > Stickers.",
+                            _ => null
+                        };
+                        if (setupMessage is not null)
+                        {
+                            ShowStickerSettingsToast("Sticker setup needed", setupMessage, warning: true);
+                            return;
+                        }
+
                         ToastWindow.Show("Sticker", "Processing, please wait...");
-                        var processed = await StickerService.ProcessAsync(sticker, _settingsService!.Settings.StickerUploadSettings);
+                        var processed = await StickerService.ProcessAsync(sticker, settings);
                         if (processed.Success && processed.Image is not null)
                         {
-                            HandleStickerResult(processed.Image, processed.ProviderName);
+                            using var cutout = processed.Cutout;
+                            var document = StickerDocument.Create(sticker, cutout ?? processed.Image, cutout is not null && settings.AddStroke, cutout is not null && settings.AddShadow);
+                            HandleStickerResult(processed.Image, processed.ProviderName, document);
                         }
                         else
                         {
-                            ShowCaptureProcessingFailed(
-                                "Sticker failed",
-                                "OddSnap could not create the sticker. Check Settings -> Stickers and try again.",
-                                processed.Error ?? "No sticker model configured");
+                            AppDiagnostics.LogWarning("capture.sticker", processed.Error);
+                            ShowStickerSettingsToast("Sticker failed", "Check your model or provider in Settings > Stickers and try again.", warning: false);
                         }
                     }
                     catch (Exception ex)
                     {
-                        ShowCaptureProcessingFailed(
-                            "Sticker failed",
-                            "OddSnap could not create the sticker. Check Settings -> Stickers and try again.",
-                            ex.Message);
+                        AppDiagnostics.LogError("capture.sticker", ex);
+                        ShowStickerSettingsToast("Sticker failed", "Check your model or provider in Settings > Stickers and try again.", warning: false);
                     }
                     finally
                     {
@@ -687,62 +696,6 @@ public partial class App
                 }, DispatcherPriority.Normal, "capture.sticker-post"))
                 {
                     sticker.Dispose();
-                }
-            };
-
-            overlay.UpscaleRegionSelected += sel =>
-            {
-                overlay.Hide();
-                using var annotated = overlay.RenderAnnotatedBitmap();
-                var upscaled = ScreenCapture.CropRegion(annotated, sel);
-                overlay.Close();
-
-                if (!TryPostToAppDispatcherAsync(async () =>
-                {
-                    try
-                    {
-                        var upscaleSettings = _settingsService!.Settings.UpscaleUploadSettings ?? new UpscaleSettings();
-                        if (upscaleSettings.ShowPreviewWindow)
-                        {
-                            var previewWindow = new UpscaleResultWindow(upscaled, _settingsService!, (result, providerName) =>
-                            {
-                                HandleUpscaleResult(result, providerName);
-                            });
-                            previewWindow.Show();
-                        }
-                        else
-                        {
-                            ToastWindow.Show("Upscale", "Processing, please wait...");
-                            var processed = await UpscaleService.ProcessAsync(upscaled, upscaleSettings);
-                            if (processed.Success && processed.Image is not null)
-                            {
-                                HandleUpscaleResult(processed.Image, processed.ProviderName);
-                            }
-                            else
-                            {
-                                ShowCaptureProcessingFailed(
-                                    "Upscale failed",
-                                    "OddSnap could not upscale this capture. Check Settings -> Upscale and try again.",
-                                    processed.Error ?? "No upscale model configured");
-                            }
-                        }
-                    }
-                    catch (Exception ex)
-                    {
-                        AppDiagnostics.LogError("capture.upscale", ex);
-                        ShowCaptureProcessingFailed(
-                            "Upscale failed",
-                            "OddSnap could not upscale this capture. Check Settings -> Upscale and try again.",
-                            ex.Message);
-                    }
-                    finally
-                    {
-                        upscaled.Dispose();
-                        ScheduleIdleMemoryTrim();
-                    }
-                }, DispatcherPriority.Normal, "capture.upscale-post"))
-                {
-                    upscaled.Dispose();
                 }
             };
 
@@ -770,7 +723,7 @@ public partial class App
                 overlay.Hide();
                 overlay.Close();
                 if (!TryPostToAppDispatcher(
-                        () => LaunchToolbarActionFromOverlay(actionId),
+                        () => LaunchToolbarActionFromOverlay(actionId, copyOnly),
                         DispatcherPriority.Background,
                         "capture.toolbar-action-post"))
                 {
@@ -784,7 +737,7 @@ public partial class App
                 screenshot = null;
 
                 var mode = overlay.CurrentMode;
-                if (!isEditor && mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Freeform)
+                if (mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Freeform)
                 {
                     _ = TryPostToAppDispatcher(() =>
                     {
@@ -804,7 +757,6 @@ public partial class App
         {
             screenshot?.Dispose();
             capturedCursor?.Image.Dispose();
-            editorImage?.Dispose();
             if (!TryPostToAppDispatcher(() =>
             {
                 ResetCapturing();
@@ -822,40 +774,46 @@ public partial class App
 
     /// <summary>
     /// Saves a capture, or (with "Open editor after capture" on) opens it in the editor first.
-    /// Editor results are always saved directly.
     /// </summary>
-    private void HandleCaptureOrOpenEditor(
-        Bitmap result,
-        bool useAiRedirect,
-        bool fromEditor,
-        CaptureFinishIntent intent = CaptureFinishIntent.Default)
+    /// <param name="document">The same picture with its drawings apart, if there are any.</param>
+    /// <param name="intent">Enter (upload) and Ctrl+C (copy) finish the capture without opening the editor.</param>
+    private void HandleCaptureOrOpenEditor(Bitmap result, bool useAiRedirect, bool copyOnly, DrawingDocument? document = null, CaptureFinishIntent intent = CaptureFinishIntent.Default)
     {
-        // Enter (upload) and Ctrl+C (copy) finish the capture without opening the editor.
-        if (fromEditor || intent != CaptureFinishIntent.Default || !_settingsService!.Settings.OpenEditorAfterCapture)
+        if (copyOnly || intent != CaptureFinishIntent.Default || !_settingsService!.Settings.OpenEditorAfterCapture)
         {
-            HandleCaptureResult(result, useAiRedirect, intent);
+            HandleCaptureResult(result, useAiRedirect, document: document, copyOnly: copyOnly, intent: intent);
             return;
         }
 
         // Runs after the overlay's own close handling has finished on the app thread.
-        if (!TryPostToAppDispatcher(() => OpenImageEditor(result), DispatcherPriority.Background, "capture.open-editor-post"))
-            HandleCaptureResult(result, useAiRedirect);
+        if (!TryPostToAppDispatcher(() =>
+            {
+                if (document is null)
+                {
+                    OpenImageEditor(result);
+                    return;
+                }
+
+                result.Dispose();
+                OpenImageEditor(document.Picture, document: document);
+            }, DispatcherPriority.Background, "capture.open-editor-post"))
+            HandleCaptureResult(result, useAiRedirect, document: document);
     }
 
-    private void LaunchToolbarActionFromOverlay(string actionId)
+    private void LaunchToolbarActionFromOverlay(string actionId, bool copyOnly)
     {
         Volatile.Write(ref _isCapturing, 1);
 
         switch (actionId)
         {
             case "_fullscreen":
-                LaunchWithDelay(CaptureFullscreenNow);
+                LaunchWithDelay(() => CaptureFullscreenNow(copyOnly));
                 break;
             case "_activeWindow":
-                LaunchWithDelay(CaptureActiveWindowNow);
+                LaunchWithDelay(() => CaptureActiveWindowNow(copyOnly));
                 break;
             case "_scrollCapture":
-                LaunchScrollingCapture();
+                LaunchScrollingCapture(copyOnly);
                 break;
             case "_record":
                 if (RecordingForm.Current != null)
@@ -865,7 +823,7 @@ public partial class App
                 }
                 else
                 {
-                    LaunchGifRecording();
+                    LaunchRecording(_settingsService!.Settings.RecordingFormat);
                 }
                 break;
             default:

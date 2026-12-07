@@ -103,7 +103,6 @@ public partial class SettingsWindow
                     "Cancel",
                     danger: true))
             {
-                SetStickerRuntimeCancellationStatus("Sticker runtime uninstall canceled. Runtime was left installed.");
                 return;
             }
 
@@ -130,7 +129,8 @@ public partial class SettingsWindow
                 $"Installing {RembgRuntimeService.GetSetupTargetName(executionProvider)}...",
                 "Sticker runtime ready",
                 $"{RembgRuntimeService.GetSetupTargetName(executionProvider)} finished installing.",
-                "Sticker runtime setup failed"),
+                "Sticker runtime setup failed")
+            { CanCancel = true },
             (progress, cancellationToken) => RembgRuntimeService.EnsureInstalledAsync(executionProvider, progress, cancellationToken));
 
         if (!started)
@@ -302,8 +302,12 @@ public partial class SettingsWindow
     {
         var executionProvider = (StickerExecutionProvider)StickerLocalExecutionCombo.SelectedIndex;
         var engine = GetSelectedLocalStickerEngine();
+        if (TryCancelInstall(StickerDownloadRembgBtn, GetStickerRuntimeJobKey(executionProvider)) ||
+            TryCancelInstall(StickerDownloadRembgBtn, GetStickerModelJobKey(engine)))
+            return;
 
-        if (LocalStickerEngineService.IsModelDownloaded(engine))
+        if (LocalStickerEngineService.IsModelDownloaded(engine) &&
+            RembgRuntimeService.TryGetCachedStatus(executionProvider, out var runtimeReady, out _) && runtimeReady)
         {
             var engineLabel = LocalStickerEngineService.GetEngineLabel(engine);
             if (!ThemedConfirmDialog.Confirm(
@@ -313,14 +317,13 @@ public partial class SettingsWindow
                     "Remove",
                     "Cancel"))
             {
-                SetStickerRemovalStatus($"Sticker model removal canceled. Kept {engineLabel}.");
                 return;
             }
 
             RunStickerModelRemoval(() =>
             {
                 bool removed = LocalStickerEngineService.RemoveDownloadedModel(engine);
-                SetStickerRemovalStatus(removed ? "Model removed." : "Sticker model was not removed. Check Settings -> Stickers and try again.");
+                SetStickerRemovalStatus(removed ? string.Empty : "Sticker model was not removed. Check Settings -> Stickers and try again.");
                 if (removed)
                     ToastWindow.Show("Sticker engine", "Removed the local sticker model.");
                 else
@@ -336,11 +339,11 @@ public partial class SettingsWindow
                 $"Preparing {LocalStickerEngineService.GetEngineLabel(engine)}...",
                 "Sticker model ready",
                 $"Downloaded {LocalStickerEngineService.GetEngineLabel(engine)}.",
-                "Sticker model download failed"),
+                "Sticker model setup failed")
+            { CanCancel = true },
             async (progress, cancellationToken) =>
             {
-                var modelProgress = new Progress<RuntimeModelDownloadProgress>(p => progress.Report(p.StatusMessage));
-                var result = await LocalStickerEngineService.DownloadModelAsync(engine, executionProvider, modelProgress, cancellationToken);
+                var result = await LocalStickerEngineService.DownloadModelAsync(engine, executionProvider, progress, cancellationToken);
                 if (!result.Success || string.IsNullOrWhiteSpace(result.ModelPath))
                     throw new InvalidOperationException(result.Message);
             });
@@ -431,18 +434,17 @@ public partial class SettingsWindow
         if (!ThemedConfirmDialog.Confirm(
                 this,
                 "Remove Models",
-                "Remove all downloaded local sticker models?\n\nThey will be downloaded again the next time you use them.",
+                "Remove all downloaded local sticker models?\n\nDownload a model again before making more stickers.",
                 "Remove",
                 "Cancel"))
         {
-            SetStickerRemovalStatus("Sticker model removal canceled. Downloaded models were left in place.");
             return;
         }
 
         RunStickerModelRemoval(() =>
         {
             bool removed = RembgRuntimeService.RemoveAllCachedModels();
-            SetStickerRemovalStatus(removed ? "All models removed." : "Sticker models were not removed. Check Settings -> Stickers and try again.");
+            SetStickerRemovalStatus(removed ? string.Empty : "Sticker models were not removed. Check Settings -> Stickers and try again.");
             if (removed)
                 ToastWindow.Show("Sticker engine", "Removed all downloaded local sticker models.");
             else
@@ -483,19 +485,13 @@ public partial class SettingsWindow
         StickerLocalEngineProgress.Visibility = Visibility.Collapsed;
         StickerLocalEngineProgress.IsIndeterminate = false;
         StickerLocalEngineProgress.Value = 0;
-        StickerLocalEngineProgressText.Visibility = Visibility.Visible;
+        StickerLocalEngineProgressText.Visibility = string.IsNullOrWhiteSpace(message) ? Visibility.Collapsed : Visibility.Visible;
         StickerLocalEngineProgressText.Text = message;
     }
 
     private void SetStickerRuntimeRemovalStatus(string message)
     {
         StickerLocalEngineStatusText.Text = LocalizationService.Translate("Runtime uninstall failed");
-        SetStickerRemovalStatus(message);
-    }
-
-    private void SetStickerRuntimeCancellationStatus(string message)
-    {
-        StickerLocalEngineStatusText.Text = LocalizationService.Translate("Runtime uninstall canceled");
         SetStickerRemovalStatus(message);
     }
 

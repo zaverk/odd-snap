@@ -18,6 +18,11 @@ public static partial class SketchRenderer
     private static readonly Color AnnotShadow2 = Color.FromArgb(25, 0, 0, 0);
     private static readonly Color AnnotStroke = Color.FromArgb(60, 0, 0, 0);
 
+    // Cached GDI objects for stroke/shadow rendering — avoid per-frame allocations
+    private static readonly Pen ShapeShadowPen1 = new(AnnotShadow1, 3f) { LineJoin = LineJoin.Round };
+    private static readonly Pen ShapeShadowPen2 = new(AnnotShadow2, 3f) { LineJoin = LineJoin.Round };
+    private static readonly Pen ShapeStrokePen = new(AnnotStroke, 3f) { LineJoin = LineJoin.Round };
+
     // Pre-computed 8-direction offsets for stroke outline
     private static readonly (int dx, int dy)[] StrokeOffsets =
     {
@@ -32,7 +37,6 @@ public static partial class SketchRenderer
     private static readonly object CacheLock = new();
     private static readonly Dictionary<long, Pen> _roundCapPens = new();
     private static readonly Dictionary<long, Pen> _roundJoinPens = new();
-    private static readonly Dictionary<long, Pen> _flatEndCapPens = new();
 
     private static long PenKey(int argb, float width) =>
         ((long)argb << 16) | (uint)(int)Math.Round(width * 16f);
@@ -70,25 +74,6 @@ public static partial class SketchRenderer
         }
     }
 
-    /// <summary>Round-start, flat-end pen for curved-arrow shaft. Do not dispose.</summary>
-    internal static Pen GetFlatEndCapPen(Color color, float width)
-    {
-        lock (CacheLock)
-        {
-            long key = PenKey(color.ToArgb(), width);
-            if (_flatEndCapPens.TryGetValue(key, out var pen)) return pen;
-            TrimCacheIfNeeded(_flatEndCapPens, MaxDynamicGdiCacheEntries);
-            pen = new Pen(color, width)
-            {
-                StartCap = LineCap.Round,
-                EndCap = LineCap.Flat,
-                LineJoin = LineJoin.Round
-            };
-            _flatEndCapPens[key] = pen;
-            return pen;
-        }
-    }
-
     private static readonly Dictionary<int, SolidBrush> _toolColorBrushes = new();
 
     /// <summary>Cached SolidBrush for arbitrary colors. Do not dispose.</summary>
@@ -117,7 +102,7 @@ public static partial class SketchRenderer
     }
 
     /// <summary>Draw a straight line (no arrowhead).</summary>
-    public static void DrawLine(Graphics g, PointF from, PointF to, Color color, int seed, bool strokeShadow = false, float width = 3.2f)
+    public static void DrawLine(Graphics g, PointF from, PointF to, Color color, int seed, bool strokeShadow = false, float weight = 1f)
     {
         float dx = to.X - from.X, dy = to.Y - from.Y;
         float len = MathF.Sqrt(dx * dx + dy * dy);
@@ -125,13 +110,13 @@ public static partial class SketchRenderer
 
         g.SmoothingMode = SmoothingMode.AntiAlias;
         if (strokeShadow)
-            DrawSoftLineShadow(g, from, to, Math.Max(3f, width));
-        g.DrawLine(GetRoundCapPen(color, width), from, to);
+            DrawSoftLineShadow(g, from, to, 3f * weight);
+        g.DrawLine(GetRoundCapPen(color, 3.2f * weight), from, to);
         g.SmoothingMode = SmoothingMode.Default;
     }
 
     /// <summary>Draw a clean arrow with proportional arrowhead (Excalidraw style).</summary>
-    public static void DrawArrow(Graphics g, PointF from, PointF to, Color color, int seed, float roughness = 0.5f, bool strokeShadow = false, float width = AnnotationStrokeWidth)
+    public static void DrawArrow(Graphics g, PointF from, PointF to, Color color, int seed, float roughness = 0.5f, bool strokeShadow = false, float weight = 1f)
     {
         float dx = to.X - from.X, dy = to.Y - from.Y;
         float len = MathF.Sqrt(dx * dx + dy * dy);
@@ -140,23 +125,24 @@ public static partial class SketchRenderer
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         float nx = dx / len, ny = dy / len;
-        float headSize = GetArrowheadSize(len, width);
-        var shaftEnd = new PointF(to.X - nx * headSize * 0.38f, to.Y - ny * headSize * 0.38f);
+        // All the way into the head: with a gap in between, the shadow shows through it.
+        float inset = Math.Min(AnnotationStrokeWidth * weight * 0.5f, len * 0.2f);
+        var shaftEnd = new PointF(to.X - nx * inset, to.Y - ny * inset);
 
         if (strokeShadow)
         {
-            DrawSoftLineShadow(g, from, shaftEnd, width);
-            DrawArrowhead(g, new PointF(to.X + 2, to.Y + 2), nx, ny, len, Color.FromArgb(42, 0, 0, 0), width, seed + 3000);
+            DrawSoftLineShadow(g, from, shaftEnd, AnnotationStrokeWidth * weight);
+            DrawArrowhead(g, new PointF(to.X + 2, to.Y + 2), nx, ny, len, Color.FromArgb(42, 0, 0, 0), AnnotationStrokeWidth * weight, weight, seed + 3000);
         }
 
-        g.DrawLine(GetRoundCapPen(color, width), from, shaftEnd);
-        DrawArrowhead(g, to, nx, ny, len, color, width, seed + 6000);
+        g.DrawLine(GetRoundCapPen(color, AnnotationStrokeWidth * weight), from, shaftEnd);
+        DrawArrowhead(g, to, nx, ny, len, color, AnnotationStrokeWidth * weight, weight, seed + 6000);
 
         g.SmoothingMode = SmoothingMode.Default;
     }
 
     /// <summary>Draw a curved arrow (smooth line with arrowhead at tip).</summary>
-    public static void DrawCurvedArrow(Graphics g, List<Point> points, Color color, int seed, bool strokeShadow = false, float width = AnnotationStrokeWidth)
+    public static void DrawCurvedArrow(Graphics g, List<Point> points, Color color, int seed, bool strokeShadow = false, float weight = 1f)
     {
         if (points.Count < 2) return;
 
@@ -174,10 +160,10 @@ public static partial class SketchRenderer
         }
         if (len < 3) return;
 
-        float thickness = width;
+        float thickness = AnnotationStrokeWidth * weight;
 
         // Calculate arrowhead size first — we need it to find the right direction distance
-        float headSize = GetArrowheadSize(len, width);
+        float headSize = GetArrowheadSize(len, weight);
 
         // Walk backward along the polyline to find a point ~headSize away from tip
         // This gives a stable tangent that matches where the curve is actually going
@@ -197,34 +183,37 @@ public static partial class SketchRenderer
         if (l < 1) return;
         float nx = dx / l, ny = dy / l;
 
-        // Shorten the curve: pull the last point back so the line doesn't poke through the arrowhead.
-        // curvePts is local to this call — patch in place rather than cloning.
-        curvePts[^1] = new PointF(
-            tip.X - nx * headSize * 0.55f,
-            tip.Y - ny * headSize * 0.55f);
+        // Into the head, but not past its tip. curvePts is local to this call, so it can be changed in place.
+        float inset = Math.Min(thickness * 0.5f, len * 0.2f);
+        curvePts[^1] = new PointF(tip.X - nx * inset, tip.Y - ny * inset);
 
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
         if (strokeShadow)
         {
-            DrawSoftCurveShadow(g, curvePts, thickness, curvePts.Length >= 4);
-            DrawArrowhead(g, new PointF(tip.X + 2, tip.Y + 2), nx, ny, len, Color.FromArgb(42, 0, 0, 0), thickness + 0.5f, seed + 4000);
+            using var shaft = new GraphicsPath();
+            if (curvePts.Length >= 4)
+                shaft.AddCurve(curvePts, 0.45f);
+            else
+                shaft.AddLines(curvePts);
+            DrawSoftPathStrokeShadow(g, shaft, thickness);
+            DrawArrowhead(g, new PointF(tip.X + 2, tip.Y + 2), nx, ny, len, Color.FromArgb(42, 0, 0, 0), thickness + 0.5f, weight, seed + 4000);
         }
 
-        var mainPen = GetFlatEndCapPen(color, thickness);
+        var mainPen = GetRoundCapPen(color, thickness);
         if (curvePts.Length >= 4)
             g.DrawCurve(mainPen, curvePts, 0.45f);
         else
             g.DrawLines(mainPen, curvePts);
-        DrawArrowhead(g, tip, nx, ny, len, color, thickness + 0.5f, seed + 7000);
+        DrawArrowhead(g, tip, nx, ny, len, color, thickness + 0.5f, weight, seed + 7000);
 
         g.SmoothingMode = SmoothingMode.Default;
     }
 
     private static void DrawArrowhead(Graphics g, PointF tip, float nx, float ny,
-        float shaftLen, Color color, float thickness, int seed = 0)
+        float shaftLen, Color color, float thickness, float weight, int seed = 0)
     {
-        float headSize = GetArrowheadSize(shaftLen, thickness);
+        float headSize = GetArrowheadSize(shaftLen, weight);
         float angle = 25f * MathF.PI / 180f;
 
         float bx = tip.X - nx * headSize, by = tip.Y - ny * headSize;
@@ -244,18 +233,8 @@ public static partial class SketchRenderer
         }
     }
 
-    /// <summary>
-    /// Arrowhead length for a shaft: grows with the shaft length and, past the default
-    /// width, with the stroke width so thick arrows keep a visible head.
-    /// </summary>
-    internal static float GetArrowheadSize(float shaftLen, float width = AnnotationStrokeWidth)
-    {
-        // Curved arrows draw their head 0.5px thicker than the shaft; keep the default look for both.
-        const float baseWidth = AnnotationStrokeWidth + 0.5f;
-        float widthScale = Math.Max(1f, width / baseWidth);
-        float maxShare = width > baseWidth ? 0.6f : 0.4f;
-        return Math.Min(Math.Clamp(12f + shaftLen / 15f, 12f, 28f) * widthScale, shaftLen * maxShare);
-    }
+    private static float GetArrowheadSize(float shaftLen, float weight)
+        => Math.Min(Math.Clamp(12f + shaftLen / 15f, 12f, 28f) * (0.4f + 0.6f * weight), shaftLen * 0.4f);
 
     private static PointF[] SmoothCurvePoints(List<Point> points, float minDistance)
     {

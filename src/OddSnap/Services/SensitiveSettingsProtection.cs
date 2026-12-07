@@ -31,13 +31,14 @@ internal static class SensitiveSettingsProtection
     {
         if (string.IsNullOrWhiteSpace(imported.GoogleTranslateApiKey))
             imported.GoogleTranslateApiKey = current.GoogleTranslateApiKey;
+        if (string.IsNullOrWhiteSpace(imported.PrivateInfoKeywords))
+            imported.PrivateInfoKeywords = current.PrivateInfoKeywords;
 
         var previous = Clone(current, options);
         var secrets = new Queue<string>();
         string Collect(string value) { secrets.Enqueue(value); return value; }
         Transform(previous.ImageUploadSettings, Collect);
         Transform(previous.StickerUploadSettings, Collect);
-        Transform(previous.UpscaleUploadSettings, Collect);
         string Restore(string value)
         {
             var existing = secrets.Dequeue();
@@ -45,7 +46,6 @@ internal static class SensitiveSettingsProtection
         }
         Transform(imported.ImageUploadSettings, Restore);
         Transform(imported.StickerUploadSettings, Restore);
-        Transform(imported.UpscaleUploadSettings, Restore);
     }
 
     internal static string Redact(string value)
@@ -60,9 +60,9 @@ internal static class SensitiveSettingsProtection
     private static void Transform(AppSettings settings, Func<string, string> transform)
     {
         settings.GoogleTranslateApiKey = TransformNullable(settings.GoogleTranslateApiKey, transform);
+        settings.PrivateInfoKeywords = TransformNullable(settings.PrivateInfoKeywords, transform);
         Transform(settings.ImageUploadSettings, transform);
         Transform(settings.StickerUploadSettings, transform);
-        Transform(settings.UpscaleUploadSettings, transform);
     }
 
     private static void Transform(UploadSettings settings, Func<string, string> transform)
@@ -91,9 +91,6 @@ internal static class SensitiveSettingsProtection
         settings.RemoveBgApiKey = transform(settings.RemoveBgApiKey);
         settings.PhotoroomApiKey = transform(settings.PhotoroomApiKey);
     }
-
-    private static void Transform(UpscaleSettings settings, Func<string, string> transform)
-        => settings.DeepAiApiKey = transform(settings.DeepAiApiKey);
 
     private static string? TransformNullable(string? value, Func<string, string> transform)
         => value is null ? null : transform(value);

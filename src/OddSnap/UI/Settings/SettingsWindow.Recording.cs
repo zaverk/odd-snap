@@ -54,6 +54,20 @@ public partial class SettingsWindow
             value => OpenEditorAfterCaptureCheck.IsChecked = value);
     }
 
+    private void KeepDrawingsCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (!IsLoaded || _suppressHistoryPreferenceChange) return;
+        UpdateHistoryPreference(
+            "settings.keep-drawings",
+            "Keep drawings changeable",
+            _settingsService.Settings.KeepDrawingsChangeable,
+            KeepDrawingsCheck.IsChecked == true,
+            value => _settingsService.Settings.KeepDrawingsChangeable = value,
+            value => KeepDrawingsCheck.IsChecked = value);
+        if (!_settingsService.Settings.KeepDrawingsChangeable)
+            _ = Task.Run(DrawingStore.Clear);
+    }
+
     private void HistoryRetentionCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (!IsLoaded || _suppressHistoryPreferenceChange) return;
@@ -281,28 +295,56 @@ public partial class SettingsWindow
         };
     }
 
-    private void RecordShowCursorCheck_Changed(object sender, RoutedEventArgs e)
-    {
-        if (!IsLoaded || _suppressCaptureSavePreferenceChange) return;
+    private bool _recordingDevicesListed;
 
-        var previous = _settingsService.Settings.ShowCursor;
-        var selected = RecordShowCursorCheck.IsChecked == true;
-        UpdateCaptureSavePreference(
-            "settings.record-show-cursor",
-            "Recording cursor",
-            previous,
-            selected,
-            value => _settingsService.Settings.ShowCursor = value,
-            value =>
-            {
-                RecordShowCursorCheck.IsChecked = value;
-                ShowCursorCheck.IsChecked = value;
-            },
-            () =>
-            {
-                if (ShowCursorCheck.IsChecked != selected)
-                    ShowCursorCheck.IsChecked = selected;
-            });
+    /// <summary>Asking Windows for microphones, speakers and cameras is slow, so only do it for this page.</summary>
+    private void ListRecordingDevices()
+    {
+        if (_recordingDevicesListed || _settingsService is null)
+            return;
+
+        _recordingDevicesListed = true;
+        var wasSuppressed = _suppressRecordingPreferenceChange;
+        _suppressRecordingPreferenceChange = true;
+        try
+        {
+            TryLoadSettingsSection("settings.populate-audio-devices", PopulateAudioDevices);
+        }
+        finally
+        {
+            _suppressRecordingPreferenceChange = wasSuppressed;
+        }
+
+        _ = PopulateWebcamDevicesAsync();
+        _ = RefreshFfmpegCardAsync();
+    }
+
+    private void FfmpegInstaller_Changed()
+        => _ = TryPostToSettingsDispatcher(() =>
+        {
+            _ = RefreshFfmpegCardAsync();
+            RefreshDependenciesIfShown(checkForUpdates: !FfmpegInstaller.IsInstalling);
+        }, System.Windows.Threading.DispatcherPriority.Background, "settings.ffmpeg-post");
+
+    private async Task RefreshFfmpegCardAsync()
+    {
+        bool found = await Task.Run(() => Capture.VideoRecorder.FindFfmpeg() is not null);
+        if (_isClosed)
+            return;
+
+        FfmpegCard.Visibility = found ? Visibility.Collapsed : Visibility.Visible;
+        FfmpegStatusText.Text = LocalizationService.Translate(FfmpegInstaller.IsInstalling
+            ? "This can take a minute. You can keep working."
+            : "Free, and only needed once. Windows downloads and installs it for you.");
+        InstallFfmpegButton.Content = LocalizationService.Translate(FfmpegInstaller.IsInstalling ? "Cancel" : "Install");
+    }
+
+    private void InstallFfmpegButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (FfmpegInstaller.IsInstalling)
+            FfmpegInstaller.Cancel();
+        else
+            _ = FfmpegInstaller.InstallAsync();
     }
 
     private void PopulateAudioDevices()
@@ -513,6 +555,9 @@ public partial class SettingsWindow
         if (sender is FrameworkElement { Tag: string url })
             OpenSupportUrl(url);
     }
+
+    private void Tutorial_Click(object sender, RoutedEventArgs e)
+        => new TutorialWindow(_settingsService.Settings) { Owner = this }.ShowDialog();
 
     private void KoFiSupport_Click(object sender, RoutedEventArgs e) => OpenSupportUrl("https://ko-fi.com/T6T71X9ZAM");
 

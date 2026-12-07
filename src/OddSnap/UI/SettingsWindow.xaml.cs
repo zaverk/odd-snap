@@ -55,7 +55,7 @@ public partial class SettingsWindow : Window
     };
     private readonly System.Windows.Threading.DispatcherTimer _imageSearchDebounceTimer = new()
     {
-        Interval = TimeSpan.FromMilliseconds(180)
+        Interval = TimeSpan.FromMilliseconds(90)
     };
     private readonly List<System.Windows.Threading.DispatcherTimer> _settingsCooldownTimers = new();
     private readonly SettingsService _settingsService;
@@ -103,13 +103,9 @@ public partial class SettingsWindow : Window
     private bool _updateActionInProgress;
     private bool ImageIndexResetInProgress { get; set; }
     private bool _stickerProjectOpenInProgress;
-    private bool _upscaleProjectOpenInProgress;
     private bool _stickerModelRemovalInProgress;
-    private bool _upscaleModelRemovalInProgress;
     private bool _stickerRuntimeMutationInProgress;
-    private bool _upscaleRuntimeMutationInProgress;
     private bool _suppressStickerSettingChange;
-    private bool _suppressUpscaleSettingChange;
     private bool _openSourceTranslationRuntimeActionInProgress;
     private bool _argosTranslationRuntimeActionInProgress;
     private bool _suppressStartWithWindowsChange;
@@ -127,25 +123,30 @@ public partial class SettingsWindow : Window
         _historyService = historyService;
         _imageSearchIndexService = imageSearchIndexService;
         InitializeComponent();
-        OddSnapWindowChrome.Apply(this);
-        StateChanged += (_, _) => { if (WindowState == WindowState.Minimized) Hide(); };
-        Theme.Refresh();
-        Theme.ApplyTo(Application.Current.Resources);
+        OddSnapUiCaptureVisibility.Track(this);
+        SourceInitialized += (_, _) => ApplyNativeSettingsFrame();
+        WindowReveal.ShowWhenDrawn(this);
         ApplyThemeColors();
         Theme.Changed += ApplyThemeColors;
         LoadStaticFluentIcons();
         LoadFileNameTokenButtons();
+        _ = new Controls.SlidingIndicator(NavIndicator, NavItems, System.Windows.Controls.Orientation.Vertical);
+        _ = new Controls.SlidingIndicator(HistoryTabIndicator, HistoryTabs, System.Windows.Controls.Orientation.Horizontal);
         InitializeSidebarIdentity();
         ApplySidebarMode(_settingsService.Settings.SettingsSidebarCompact);
         LoadSettings();
+        Height = GetPreferredHeight(SystemParameters.WorkArea.Height);
         Loaded += (_, _) => EnsureSettingsWindowFitsWorkArea();
-        Loaded += (_, _) => ApplyMicaBackdrop();
+        SizeChanged += (_, _) => UpdateResponsiveLayout();
+        PageHost.SizeChanged += (_, _) => UpdateResponsiveLayout();
         Loaded += async (_, _) => await RefreshUpdateStatusAsync(false);
         ContentRendered += (_, _) => TryProcessPendingTrayHistoryOpen();
         _historyService.Changed += HistoryService_Changed;
         _imageSearchIndexService.Changed += ImageSearchIndexService_Changed;
         _imageSearchIndexService.StatusChanged += ImageSearchIndexService_StatusChanged;
         BackgroundRuntimeJobService.Changed += BackgroundRuntimeJobService_Changed;
+        FfmpegInstaller.Changed += FfmpegInstaller_Changed;
+        FfmpegInstaller.ProgressChanged += FfmpegInstaller_ProgressChanged;
         _historyMonitorTimer.Tick += (_, _) => PollHistoryChanges();
         _historyRefreshTimer.Tick += async (_, _) => await FlushQueuedHistoryRefreshAsync();
         _imageIndexRefreshTimer.Tick += (_, _) => FlushQueuedImageIndexRefresh();
@@ -161,7 +162,6 @@ public partial class SettingsWindow : Window
                 LoadStaticFluentIcons();
             }
             UpdateLocalEngineUi();
-            UpdateUpscaleLocalEngineUi();
             PerformanceTrace.LogIfSlow("perf.settings.activate", started, TimeSpan.FromMilliseconds(30));
         };
         _historyResizeTimer.Tick += (_, _) =>
@@ -199,6 +199,8 @@ public partial class SettingsWindow : Window
             _imageSearchIndexService.Changed -= ImageSearchIndexService_Changed;
             _imageSearchIndexService.StatusChanged -= ImageSearchIndexService_StatusChanged;
             BackgroundRuntimeJobService.Changed -= BackgroundRuntimeJobService_Changed;
+            FfmpegInstaller.Changed -= FfmpegInstaller_Changed;
+            FfmpegInstaller.ProgressChanged -= FfmpegInstaller_ProgressChanged;
             _historyLoadCts?.Cancel();
             _historyLoadCts?.Dispose();
             CancelActiveUploadTests();
@@ -316,21 +318,7 @@ public partial class SettingsWindow : Window
             SetStickerRuntimeStatusRefreshFailed(ex.Message);
         }
 
-        try
-        {
-            if (_isClosed)
-                return;
-
-            UpdateUpscaleLocalEngineUi();
-        }
-        catch (Exception ex)
-        {
-            if (_isClosed)
-                return;
-
-            AppDiagnostics.LogError("settings.background-runtime-upscale-changed", ex);
-            SetUpscaleRuntimeStatusRefreshFailed(ex.Message);
-        }
+        DependencyJobChanged(key);
     }
 
     private void SetStickerRuntimeStatusRefreshFailed(string message)
@@ -341,20 +329,8 @@ public partial class SettingsWindow : Window
         StickerLocalEngineProgress.Value = 0;
         StickerLocalEngineProgressText.Visibility = Visibility.Visible;
         StickerLocalEngineProgressText.Text = BuildRuntimeRefreshFailureDetail("Settings -> Stickers", message);
-        SetLoadingTextShimmer(StickerLocalEngineStatusText, false, 1.0, 0.35);
-        SetLoadingTextShimmer(StickerLocalEngineProgressText, false, 0.9, 0.25);
-    }
-
-    private void SetUpscaleRuntimeStatusRefreshFailed(string message)
-    {
-        UpscaleLocalEngineStatusText.Text = LocalizationService.Translate("Runtime status refresh failed");
-        UpscaleLocalEngineProgress.Visibility = Visibility.Collapsed;
-        UpscaleLocalEngineProgress.IsIndeterminate = false;
-        UpscaleLocalEngineProgress.Value = 0;
-        UpscaleLocalEngineProgressText.Visibility = Visibility.Visible;
-        UpscaleLocalEngineProgressText.Text = BuildRuntimeRefreshFailureDetail("Settings -> Upscale", message);
-        SetLoadingTextShimmer(UpscaleLocalEngineStatusText, false, 1.0, 0.35);
-        SetLoadingTextShimmer(UpscaleLocalEngineProgressText, false, 0.9, 0.25);
+        SetLoadingTextShimmer(StickerLocalEngineStatusText, false);
+        SetLoadingTextShimmer(StickerLocalEngineProgressText, false);
     }
 
     private static string BuildRuntimeRefreshFailureDetail(string settingsPanel, string message)
@@ -368,12 +344,6 @@ public partial class SettingsWindow : Window
 
     private static string GetStickerModelJobKey(LocalStickerEngine engine)
         => $"runtime:sticker-model:{engine}";
-
-    private static string GetUpscaleRuntimeJobKey(UpscaleExecutionProvider provider)
-        => $"runtime:upscale-onnx:{provider}";
-
-    private static string GetUpscaleModelJobKey(LocalUpscaleEngine engine)
-        => $"runtime:upscale-model:{engine}";
 
     /// <summary>Raised when the close button hides the window instead of closing it.</summary>
     public event Action? HiddenInsteadOfClosed;
@@ -398,20 +368,6 @@ public partial class SettingsWindow : Window
         }
 
         SelectMainTab(AboutTab);
-    }
-
-    public void OpenRecordingTab()
-    {
-        if (!Dispatcher.CheckAccess())
-        {
-            _ = TryPostToSettingsDispatcher(
-                OpenRecordingTab,
-                DispatcherPriority.Background,
-                "settings.open-recording-post");
-            return;
-        }
-
-        SelectMainTab(RecordingTab);
     }
 
     public void OpenHistoryFromTray()
@@ -849,21 +805,18 @@ public partial class SettingsWindow : Window
         _settingsCooldownTimers.Clear();
     }
 
-    private void TitleBar_CloseRequested(object? sender, EventArgs e) => Close();
-    private void TitleBar_MinimizeRequested(object? sender, EventArgs e) => Hide();
-
-    private void ApplyMicaBackdrop()
+    private void ApplyNativeSettingsFrame()
     {
-        try
-        {
-            var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
-            Native.Dwm.DisableBackdrop(hwnd);
-        }
-        catch (Exception ex)
-        {
-            AppDiagnostics.LogWarning("settings.apply-backdrop", ex.Message, ex);
-        }
-        ApplyThemeColors();
+        var hwnd = new System.Windows.Interop.WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero)
+            return;
+
+        Native.Dwm.TrySetWindowCornerPreference(hwnd, Native.Dwm.DWMWCP_ROUND);
+        Native.Dwm.TrySetImmersiveDarkMode(hwnd, Theme.IsDark);
+        // A contrast theme keeps its own title bar colors.
+        Native.Dwm.TryBlendTitleBar(hwnd, Theme.Contrast is null && TryFindResource("ThemeWindowBackgroundBrush") is System.Windows.Media.SolidColorBrush background
+            ? background.Color
+            : null);
     }
 
     private void AfterCaptureCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -1110,7 +1063,6 @@ public partial class SettingsWindow : Window
                 Padding = new Thickness(10, 0, 10, 0),
                 Margin = new Thickness(0, 0, 6, 6),
                 Tag = token,
-                Cursor = System.Windows.Input.Cursors.Hand
             };
             AutomationProperties.SetName(button, $"Insert {label} token");
             AutomationProperties.SetHelpText(button, token);

@@ -12,13 +12,25 @@ public partial class SettingsWindow
     private const int VelopackUpdateCheckTimeoutSeconds = 20;
     private const int VelopackUpdateStallTimeoutSeconds = 60;
 
+    private CancellationTokenSource? _updateDownload;
+    private bool _updateDownloadCancelled;
+
     private async void CheckUpdatesButton_Click(object sender, RoutedEventArgs e)
     {
+        RefreshDependenciesIfShown(checkForUpdates: true);
         await RefreshUpdateStatusAsync(true);
     }
 
     private async void DownloadUpdateButton_Click(object sender, RoutedEventArgs e)
     {
+        if (_updateDownload is { } download)
+        {
+            _updateDownloadCancelled = true;
+            DownloadUpdateButton.IsEnabled = false;
+            download.Cancel();
+            return;
+        }
+
         if (_latestUpdate is null || _updateActionInProgress)
             return;
 
@@ -35,7 +47,7 @@ public partial class SettingsWindow
 
             UpdateStatusText.Text = LocalizationService.Translate("Update failed");
             UpdateDetailText.Text = LocalizationService.Translate("Try checking again, or open the latest release manually.");
-            SetLoadingTextShimmer(UpdateStatusText, false, 1.0, 1.0);
+            SetLoadingTextShimmer(UpdateStatusText, false, isTitle: true);
             ToastWindow.ShowError(
                 LocalizationService.Translate("Update failed"),
                 LocalizationService.Translate("OddSnap could not finish the update. Try checking again, or open the release manually from Settings -> Updates.") + "\n" + ex.Message);
@@ -54,10 +66,9 @@ public partial class SettingsWindow
         _updateCheckInFlight = true;
         CheckUpdatesButton.IsEnabled = false;
         CheckUpdatesButton.Content = LocalizationService.Translate("Checking...");
+        CheckUpdatesButton.Visibility = Visibility.Visible;
         DownloadUpdateButton.Visibility = Visibility.Collapsed;
-        UpdateStatusText.Text = LocalizationService.Translate("Checking GitHub releases...");
-        UpdateDetailText.Text = LocalizationService.Translate("Looking for the newest production build.");
-        SetLoadingTextShimmer(UpdateStatusText, true, 1.0, 1.0);
+        ShowCurrentBuild(UpdateState.Unknown);
 
         try
         {
@@ -65,25 +76,19 @@ public partial class SettingsWindow
             if (_isClosed)
                 return;
 
-            UpdateStatusText.Text = _latestUpdate.StatusMessage;
-            SetLoadingTextShimmer(UpdateStatusText, false, 1.0, 1.0);
-
+            ShowCurrentBuild(_latestUpdate.IsUpdateAvailable ? UpdateState.Available : UpdateState.UpToDate);
             if (_latestUpdate.IsUpdateAvailable)
             {
-                var published = _latestUpdate.PublishedAt.HasValue
-                    ? string.Format(LocalizationService.Translate("Published {0}"), FormatTimeAgo(_latestUpdate.PublishedAt.Value.LocalDateTime))
-                    : LocalizationService.Translate("Published recently");
-                UpdateDetailText.Text = string.Format(LocalizationService.Translate("Current build: {0}. {1}."), UpdateService.GetCurrentVersionLabel(), published);
                 DownloadUpdateButton.Content = CanInstallUpdate()
-                    ? LocalizationService.Translate("Update now")
+                    ? LocalizationService.Translate("Update")
                     : LocalizationService.Translate("Open release");
+                DownloadUpdateButton.ToolTip = _latestUpdate.StatusMessage;
                 DownloadUpdateButton.Visibility = Visibility.Visible;
+                CheckUpdatesButton.Visibility = Visibility.Collapsed;
             }
-            else
+            else if (isManualCheck)
             {
-                UpdateDetailText.Text = string.Format(LocalizationService.Translate("Current build: {0}"), UpdateService.GetCurrentVersionLabel());
-                if (isManualCheck)
-                    ToastWindow.Show("OddSnap is up to date", UpdateService.GetCurrentVersionLabel());
+                ToastWindow.Show("OddSnap is up to date", UpdateService.GetCurrentVersionLabel());
             }
         }
         catch (Exception ex)
@@ -92,10 +97,8 @@ public partial class SettingsWindow
                 return;
 
             _latestUpdate = null;
-            UpdateStatusText.Text = LocalizationService.Translate("Update check failed");
-            // Show the actual reason (offline, GitHub rate limit, timeout...).
-            UpdateDetailText.Text = ex.Message;
-            SetLoadingTextShimmer(UpdateStatusText, false, 1.0, 1.0);
+            // With the actual reason (offline, GitHub rate limit, timeout...).
+            UpdateDetailText.Text = $"{LocalizationService.Translate("Update check failed")} · {ex.Message}";
             if (isManualCheck)
             {
                 ToastWindow.ShowError(
@@ -114,6 +117,18 @@ public partial class SettingsWindow
                 CheckUpdatesButton.Content = LocalizationService.Translate("Check now");
             }
         }
+    }
+
+    private void ShowCurrentBuild(UpdateState state)
+    {
+        UpdateStatusText.Text = "OddSnap";
+        SetLoadingTextShimmer(UpdateStatusText, false, isTitle: true);
+        SetTextWithLink(
+            UpdateDetailText,
+            DescribeVersion(state),
+            UpdateService.GetCurrentVersionLabel().TrimStart('v'),
+            UpdateService.ReleaseRepositoryUrl + "/releases/latest",
+            LocalizationService.Translate("Manual download"));
     }
 
     private static bool OpenExternalUrl(string url)
@@ -190,7 +205,7 @@ public partial class SettingsWindow
         DownloadUpdateButton.Content = LocalizationService.Translate("Updating...");
         UpdateStatusText.Text = LocalizationService.Translate("Preparing update...");
         UpdateDetailText.Text = LocalizationService.Translate("OddSnap will close, update, and reopen automatically.");
-        SetLoadingTextShimmer(UpdateStatusText, true, 1.0, 1.0);
+        SetLoadingTextShimmer(UpdateStatusText, true, isTitle: true);
 
         try
         {
@@ -204,17 +219,23 @@ public partial class SettingsWindow
 
             if (update is null)
             {
-                UpdateStatusText.Text = LocalizationService.Translate("You're up to date");
-                UpdateDetailText.Text = UpdateService.GetCurrentVersionLabel();
-                SetLoadingTextShimmer(UpdateStatusText, false, 1.0, 1.0);
+                ShowCurrentBuild(UpdateState.UpToDate);
+                DownloadUpdateButton.Visibility = Visibility.Collapsed;
+                CheckUpdatesButton.Visibility = Visibility.Visible;
                 return;
             }
 
             UpdateStatusText.Text = LocalizationService.Translate("Downloading update...");
-            SetLoadingTextShimmer(UpdateStatusText, true, 1.0, 1.0);
+            SetLoadingTextShimmer(UpdateStatusText, true, isTitle: true);
             // Cancel only when the download stalls, not after a fixed total time:
             // a full package on a slow connection can legitimately take minutes.
             using var downloadTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(VelopackUpdateStallTimeoutSeconds));
+            _updateDownloadCancelled = false;
+            _updateDownload = downloadTimeout;
+            UpdateProgressBar.Value = 0;
+            UpdateProgressBar.Visibility = Visibility.Visible;
+            DownloadUpdateButton.Content = LocalizationService.Translate("Cancel");
+            DownloadUpdateButton.IsEnabled = true;
             await manager.DownloadUpdatesAsync(update, progress =>
             {
                 try { downloadTimeout.CancelAfter(TimeSpan.FromSeconds(VelopackUpdateStallTimeoutSeconds)); }
@@ -225,23 +246,35 @@ public partial class SettingsWindow
 
                 _ = TryPostToSettingsDispatcher(() =>
                 {
-                    if (_isClosed)
+                    if (_isClosed || _updateDownload is null)
                         return;
 
+                    UpdateProgressBar.Value = progress;
                     UpdateStatusText.Text = string.Format(LocalizationService.Translate("Downloading update... {0}%"), progress);
                     UpdateDetailText.Text = LocalizationService.Translate("Keep OddSnap open until the download finishes.");
                 }, diagnosticKey: "settings.update-download-progress");
             }, downloadTimeout.Token);
+            _updateDownload = null;
+            DownloadUpdateButton.IsEnabled = false;
+            downloadTimeout.Token.ThrowIfCancellationRequested();
             if (_isClosed)
                 return;
 
             ToastWindow.Show("Updating OddSnap", "OddSnap will close, update, and reopen.");
             manager.ApplyUpdatesAndRestart(update);
         }
+        catch (OperationCanceledException) when (_updateDownloadCancelled)
+        {
+            if (_isClosed)
+                return;
+
+            ShowCurrentBuild(UpdateState.Available);
+            DownloadUpdateButton.Content = LocalizationService.Translate("Update");
+        }
         catch (OperationCanceledException ex) when (!_isClosed)
         {
             UpdateStatusText.Text = LocalizationService.Translate("Update timed out");
-            SetLoadingTextShimmer(UpdateStatusText, false, 1.0, 1.0);
+            SetLoadingTextShimmer(UpdateStatusText, false, isTitle: true);
             ToastWindow.ShowError(
                 LocalizationService.Translate("Update timed out"),
                 string.Format(LocalizationService.Translate("The update download stopped making progress for {0} seconds. OddSnap will open the latest setup download so you can install it manually."), VelopackUpdateStallTimeoutSeconds) + "\n" + ex.Message);
@@ -256,7 +289,7 @@ public partial class SettingsWindow
                 return;
 
             UpdateStatusText.Text = LocalizationService.Translate("Update failed");
-            SetLoadingTextShimmer(UpdateStatusText, false, 1.0, 1.0);
+            SetLoadingTextShimmer(UpdateStatusText, false, isTitle: true);
             ToastWindow.ShowError(
                 LocalizationService.Translate("Update failed"),
                 LocalizationService.Translate("OddSnap could not install the update automatically. OddSnap will try to open the latest setup download.") + "\n" + ex.Message);
@@ -267,6 +300,8 @@ public partial class SettingsWindow
         }
         finally
         {
+            _updateDownload = null;
+            UpdateProgressBar.Visibility = Visibility.Collapsed;
             _updateCheckInFlight = false;
             if (!_isClosed)
             {

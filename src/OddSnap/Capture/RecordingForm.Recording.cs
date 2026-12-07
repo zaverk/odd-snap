@@ -34,9 +34,12 @@ public sealed partial class RecordingForm
             _selection.Y + _virtualBounds.Y,
             _selection.Width, _selection.Height);
 
+        if (ShowClicks || ShownKeys is not null)
+            _inputOverlay = new RecordingInputOverlay(ShowClicks, ShownKeys);
+
         if (_format == Models.RecordingFormat.GIF)
         {
-            _recorder = new GifRecorder(screenRegion, _fps, _maxDuration, _showCursor);
+            _recorder = new GifRecorder(screenRegion, _fps, _maxDuration, _showCursor, _inputOverlay) { Trim = Trim };
         }
         else
         {
@@ -47,18 +50,19 @@ public sealed partial class RecordingForm
                 _ => VideoRecorder.Format.MP4
             };
             _videoRecorder = new VideoRecorder(screenRegion, vfmt, _fps, _maxDuration, _maxHeight,
-                _showCursor, _recordMic, _micDeviceId, _recordDesktop, _desktopDeviceId, _webcam);
+                _showCursor, _recordMic, _micDeviceId, _recordDesktop, _desktopDeviceId, _webcam, _inputOverlay);
         }
         _state = State.Recording;
         Cursor = Cursors.Default;
 
-        CalcToolbarLayout();
         TransitionToRecordingSurface(screenRegion);
 
         Current = this;
         _desktopAudioSoundSuppression = _recordDesktop ? SoundService.SuppressPlayback() : null;
         try
         {
+            if (Path.GetDirectoryName(_savePath) is { Length: > 0 } saveDirectory)
+                Directory.CreateDirectory(saveDirectory);
             SoundService.PlayRecordStartSound();
             _recorder?.Start(RecordingWarmupDelayMs);
             _videoRecorder?.Start(_savePath, RecordingWarmupDelayMs);
@@ -84,10 +88,10 @@ public sealed partial class RecordingForm
                 StopRecording();
                 return;
             }
-            _recordingToolbarForm?.UpdateSurface();
+            _controlBar?.SetStatus(GetRecordingStatus());
         };
         _tickTimer.Start();
-        _recordingToolbarForm?.UpdateSurface();
+        _controlBar?.SetStatus(GetRecordingStatus());
         Invalidate(_selection);
         PerformanceTrace.LogElapsed(
             "perf.recording.start",
@@ -116,10 +120,20 @@ public sealed partial class RecordingForm
             {
                 TryNotifyEncodingStarted();
                 gifRec?.StopAndEncode(_savePath);
-                vidRec?.StopAndEncode(_savePath);
+                if (vidRec is not null)
+                {
+                    vidRec.StopAndEncode(_savePath);
+                    TrimFinishedVideo();
+                }
                 _desktopAudioSoundSuppression?.Dispose();
                 _desktopAudioSoundSuppression = null;
                 SoundService.PlayRecordStopSound();
+                if (Trim.Start > 0 && TryCreateToastPreviewFrame(_savePath) is { } trimmedFrame)
+                {
+                    // The first recorded frame may have been cut off.
+                    firstFrame?.Dispose();
+                    firstFrame = trimmedFrame;
+                }
                 firstFrame ??= vidRec?.GetFirstFrame();
                 firstFrame ??= TryCreateToastPreviewFrame(_savePath);
                 RecordingCompleted?.Invoke(_savePath, firstFrame);
@@ -149,6 +163,24 @@ public sealed partial class RecordingForm
         });
     }
 
+    private void TrimFinishedVideo()
+    {
+        if (Trim is { Start: <= 0, End: <= 0 })
+            return;
+
+        try
+        {
+            if (RecordingTrimmer.GetDuration(_savePath) is { } duration &&
+                RecordingTrimmer.GetAutomaticRange(duration, Trim.Start, Trim.End) is { } kept)
+                RecordingTrimmer.Trim(_savePath, _savePath, kept.Start, kept.Length);
+        }
+        catch (Exception ex)
+        {
+            // The whole recording is better than none.
+            AppDiagnostics.LogWarning("recording.trim", ex.Message, ex);
+        }
+    }
+
     private void TryNotifyEncodingStarted()
     {
         try
@@ -175,91 +207,6 @@ public sealed partial class RecordingForm
         Close();
     }
 
-    private void CalcToolbarLayout()
-    {
-        int tw = UiChrome.ScaleInt(320), th = WindowsDockRenderer.SurfaceHeight;
-        _toolbarRect = GetSmartRecordingToolbarRect(
-            _recordRegion,
-            new Rectangle(0, 0, Width, Height),
-            new Size(tw, th),
-            UiChrome.ScaleInt(14),
-            UiChrome.ScaleInt(4));
-    }
-
-    internal static Rectangle GetSmartRecordingToolbarRect(
-        Rectangle recordingRegion,
-        Rectangle clientBounds,
-        Size toolbarSize,
-        int gap,
-        int edge)
-    {
-        if (recordingRegion.Width <= 0 ||
-            recordingRegion.Height <= 0 ||
-            clientBounds.Width <= 0 ||
-            clientBounds.Height <= 0 ||
-            toolbarSize.Width <= 0 ||
-            toolbarSize.Height <= 0)
-        {
-            return Rectangle.Empty;
-        }
-
-        gap = Math.Max(0, gap);
-        edge = Math.Max(0, edge);
-
-        toolbarSize = new Size(
-            Math.Min(toolbarSize.Width, Math.Max(1, clientBounds.Width - edge * 2)),
-            Math.Min(toolbarSize.Height, Math.Max(1, clientBounds.Height - edge * 2)));
-
-        int minX = clientBounds.Left + edge;
-        int minY = clientBounds.Top + edge;
-        int maxX = clientBounds.Right - edge - toolbarSize.Width;
-        int maxY = clientBounds.Bottom - edge - toolbarSize.Height;
-        if (maxX < minX || maxY < minY)
-            return Rectangle.Empty;
-
-        int centerX = recordingRegion.Left + (recordingRegion.Width - toolbarSize.Width) / 2;
-        int centerY = recordingRegion.Top + (recordingRegion.Height - toolbarSize.Height) / 2;
-        int safeCenterX = clientBounds.Left + (clientBounds.Width - toolbarSize.Width) / 2;
-        int safeCenterY = clientBounds.Top + (clientBounds.Height - toolbarSize.Height) / 2;
-
-        Rectangle Clamp(int x, int y)
-            => new(Math.Clamp(x, minX, maxX), Math.Clamp(y, minY, maxY), toolbarSize.Width, toolbarSize.Height);
-
-        var candidates = new[]
-        {
-            Clamp(centerX, recordingRegion.Top - toolbarSize.Height - gap),
-            Clamp(centerX, recordingRegion.Bottom + gap),
-            Clamp(recordingRegion.Right + gap, centerY),
-            Clamp(recordingRegion.Left - toolbarSize.Width - gap, centerY),
-            Clamp(safeCenterX, minY),
-            Clamp(safeCenterX, maxY),
-            Clamp(minX, safeCenterY),
-            Clamp(maxX, safeCenterY),
-            Clamp(minX, minY),
-            Clamp(maxX, minY),
-            Clamp(minX, maxY),
-            Clamp(maxX, maxY)
-        };
-
-        foreach (var candidate in candidates)
-        {
-            if (!candidate.IntersectsWith(recordingRegion))
-                return candidate;
-        }
-
-        return candidates
-            .OrderBy(candidate => GetIntersectionArea(candidate, recordingRegion))
-            .First();
-    }
-
-    private static int GetIntersectionArea(Rectangle a, Rectangle b)
-    {
-        var intersection = Rectangle.Intersect(a, b);
-        return intersection.Width <= 0 || intersection.Height <= 0
-            ? 0
-            : intersection.Width * intersection.Height;
-    }
-
     private void TransitionToRecordingSurface(Rectangle screenRegion)
     {
         // Hide the style flip into transparent mode so the user does not see
@@ -275,7 +222,7 @@ public sealed partial class RecordingForm
         BackColor = TransKey;
         TransparencyKey = TransKey;
         EnsureRecordingBorderForm(screenRegion);
-        EnsureRecordingToolbarForm();
+        ShowControlBar(screenRegion);
         Invalidate();
         Visible = true;
     }
@@ -285,35 +232,49 @@ public sealed partial class RecordingForm
         if (screenRegion.Width <= 0 || screenRegion.Height <= 0)
             return;
 
-        _recordingBorderForm ??= new RecordingBorderForm(screenRegion);
+        _recordingBorderForm ??= new RecordingBorderForm(screenRegion, UiChrome.RecordingRed);
         if (!_recordingBorderForm.Visible)
             _recordingBorderForm.Show(this);
         _recordingBorderForm.UpdateSurface();
     }
 
-    private void EnsureRecordingToolbarForm()
+    private void ShowControlBar(Rectangle screenRegion)
     {
-        var bounds = GetRecordingToolbarScreenBounds();
-        if (bounds.IsEmpty)
-            return;
-
-        _recordingToolbarForm ??= new RecordingToolbarForm(this);
-        _recordingToolbarForm.Bounds = bounds;
-        if (!_recordingToolbarForm.Visible)
-            _recordingToolbarForm.Show(this);
-        _recordingToolbarForm.UpdateSurface();
+        _controlBar ??= new CaptureControlBar(
+            screenRegion,
+            GetRecordingStatus(),
+            [
+                new CaptureBarButton("stopSquare", "Stop", null, Primary: true, StopRecording),
+                PauseButton,
+                new CaptureBarButton("trash", "Discard", "Esc", Primary: false, DiscardRecording)
+            ],
+            indicator: UiChrome.RecordingRed);
+        if (!_controlBar.Visible)
+            _controlBar.Show(this);
     }
 
-    internal Rectangle GetRecordingToolbarScreenBounds()
-    {
-        if (_toolbarRect.Width <= 0 || _toolbarRect.Height <= 0)
-            return Rectangle.Empty;
+    private CaptureBarButton PauseButton => new("pause", "Pause", null, Primary: false, TogglePause);
+    private CaptureBarButton ResumeButton => new("play", "Resume", null, Primary: false, TogglePause);
 
-        return new Rectangle(
-            _virtualBounds.X + _toolbarRect.X,
-            _virtualBounds.Y + _toolbarRect.Y,
-            _toolbarRect.Width,
-            _toolbarRect.Height);
+    public bool IsPaused => _recorder?.IsPaused ?? _videoRecorder?.IsPaused ?? false;
+
+    private void TogglePause()
+    {
+        if (_state != State.Recording)
+            return;
+
+        bool pause = !IsPaused;
+        _recorder?.SetPaused(pause);
+        _videoRecorder?.SetPaused(pause);
+        _controlBar?.SetButton(1, pause ? ResumeButton : PauseButton, pause ? UiChrome.SurfaceTextMuted : UiChrome.RecordingRed);
+        _controlBar?.SetStatus(GetRecordingStatus());
+    }
+
+    /// <summary>External pause or resume (called from tray menu).</summary>
+    public void RequestTogglePause()
+    {
+        if (_state == State.Recording)
+            BeginInvoke(new Action(TogglePause));
     }
 
     /// <summary>External stop (called from tray menu).</summary>

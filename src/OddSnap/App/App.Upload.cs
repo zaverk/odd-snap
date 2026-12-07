@@ -79,7 +79,7 @@ public partial class App
             var settings = _settingsService.Settings.ImageUploadSettings;
             if (UploadService.IsAiChatDestination(dest))
             {
-                await RunAiRedirectCoreAsync(filePath, historyEntry, settings);
+                await RunAiRedirectCoreAsync(filePath, historyEntry, settings, settings.AiChatProvider);
                 return;
             }
 
@@ -90,7 +90,8 @@ public partial class App
                 var saved = filePath != null ? Path.GetFileName(filePath) : null;
                 var body = saved != null ? $"Saved to {saved}\n{configurationError}" : configurationError;
                 SaveUploadFailure(filePath, historyEntry, UploadService.GetName(dest), configurationError);
-                ToastWindow.ShowError("Upload not configured", body, filePath);
+                ToastWindow.ShowActionable("Upload setup needed", body, "Open Upload Settings",
+                    () => ShowSettings(navigate: window => window.OpenUploads(stickers: false)), warning: true, filePath);
                 return;
             }
 
@@ -209,12 +210,24 @@ public partial class App
         }
     }
 
-    private async Task StartAiRedirectAsync(string filePath, Services.HistoryEntry? historyEntry = null)
+    /// <summary>Opens a saved capture in the chosen site, from a capture's menu.</summary>
+    internal void OpenInAiTool(Services.HistoryEntry entry, AiChatProvider provider)
+    {
+        if (!File.Exists(entry.FilePath))
+        {
+            ToastWindow.ShowError("File missing", "This capture was moved or deleted.");
+            return;
+        }
+
+        _ = StartAiRedirectAsync(entry.FilePath, entry, provider);
+    }
+
+    private async Task StartAiRedirectAsync(string filePath, Services.HistoryEntry? historyEntry = null, AiChatProvider? provider = null)
     {
         try
         {
             var settings = _settingsService!.Settings.ImageUploadSettings;
-            await RunAiRedirectCoreAsync(filePath, historyEntry, settings);
+            await RunAiRedirectCoreAsync(filePath, historyEntry, settings, provider ?? settings.AiChatProvider);
         }
         catch (Exception ex)
         {
@@ -233,14 +246,15 @@ public partial class App
     private async Task RunAiRedirectCoreAsync(
         string filePath,
         Services.HistoryEntry? historyEntry,
-        UploadSettings settings)
+        UploadSettings settings,
+        AiChatProvider provider)
     {
         SoundService.PlayUploadStartSound();
         Bitmap? previewBitmap = null;
         try
         {
-            var providerName = UploadService.GetAiChatProviderName(settings.AiChatProvider);
-            if (settings.AiChatProvider == AiChatProvider.GoogleLens)
+            var providerName = UploadService.GetAiChatProviderName(provider);
+            if (provider == AiChatProvider.GoogleLens)
             {
                 var lensUpload = await TryUploadForGoogleLensAsync(filePath, settings);
                 if (!lensUpload.Success || string.IsNullOrWhiteSpace(lensUpload.Url))
@@ -265,7 +279,7 @@ public partial class App
                 return;
             }
 
-            var startUrl = UploadService.BuildAiChatStartUrl(settings.AiChatProvider);
+            var startUrl = UploadService.BuildAiChatStartUrl(provider);
             if (string.IsNullOrWhiteSpace(startUrl))
             {
                 var errMsg = LocalizationService.Translate("Choose an AI Redirect provider in Settings -> Uploads.");

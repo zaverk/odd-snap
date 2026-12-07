@@ -60,6 +60,12 @@ public partial class SettingsWindow
     {
         if (!IsLoaded || _suppressUploadDestChange) return;
 
+        if (UploadDestCombo.SelectedItem is ComboBoxItem { Tag: "more" })
+        {
+            ShowAllUploadDestinations();
+            return;
+        }
+
         var previousDestination = _settingsService.Settings.ImageUploadDestination;
         var previousAiChatUploadDestination = ActiveUploadSettings.AiChatUploadDestination;
         var selectedDestination = GetSelectedUploadDest();
@@ -212,7 +218,7 @@ public partial class SettingsWindow
         {
             setValue(enabled);
             _settingsService.Save();
-            SetAutoUploadStatus($"Auto-upload {label} {(enabled ? "enabled" : "disabled")}.");
+            SetAutoUploadStatus(string.Empty);
         }
         catch (Exception ex)
         {
@@ -593,7 +599,7 @@ public partial class SettingsWindow
             _aiRedirectTestInProgress = false;
             if (!_isClosed)
             {
-                AiRedirectTestBtn.Content = LocalizationService.Translate("Test Redirect");
+                AiRedirectTestBtn.Content = LocalizationService.Translate("Test redirect");
                 UpdateAiRedirectTestAvailability();
             }
         }
@@ -655,7 +661,7 @@ public partial class SettingsWindow
             _settingsService.Settings.AiRedirectHotkeyKey = 0;
             _settingsService.Save();
             AiRedirectPanelHotkeyBox.Text = HotkeyFormatter.Format(0, 0);
-            SetAiRedirectTestStatus("AI redirect hotkey cleared.");
+            SetAiRedirectTestStatus(string.Empty);
             HotkeyChanged?.Invoke();
         }
         catch (Exception ex)
@@ -729,7 +735,7 @@ public partial class SettingsWindow
             _settingsService.Settings.AiRedirectHotkeyKey = vk;
             _settingsService.Save();
             AiRedirectPanelHotkeyBox.Text = HotkeyFormatter.Format(modifiers, vk);
-            SetAiRedirectTestStatus("AI redirect hotkey saved.");
+            SetAiRedirectTestStatus(string.Empty);
             Keyboard.ClearFocus();
             HotkeyChanged?.Invoke();
         }
@@ -1524,32 +1530,16 @@ public partial class SettingsWindow
 
     private void EnsureProviderComboIcons()
     {
-        ApplyComboIcons(AiRedirectProviderCombo, raw => raw switch
-        {
-            "-1" => null,
-            "0" => "chatgpt_sq.png",
-            "1" => "claude_sq.png",
-            "3" => "gemini_sq.png",
-            "4" => "googlelens_sq.png",
-            _ => null
-        });
+        ApplyComboIcons(AiRedirectProviderCombo, raw => int.TryParse(raw, out int provider) ? OpenInAiMenu.GetLogoFile((AiChatProvider)provider) : null);
         ApplyComboIcons(StickerProviderCombo, raw => raw switch
         {
             "1" => "removebg_sq.png",
             "2" => "photoroom_sq.png",
             _ => null
         });
-        ApplyComboIcons(UpscaleProviderCombo, raw => raw switch
-        {
-            "2" or "3" => "deepai_sq.png",
-            _ => null
-        });
         ApplyTextComboIcons(StickerLocalExecutionCombo, text => text.StartsWith("CPU", StringComparison.OrdinalIgnoreCase) ? "cpu" : "gpu");
-        ApplyTextComboIcons(UpscaleLocalExecutionCombo, text => text.StartsWith("CPU", StringComparison.OrdinalIgnoreCase) ? "cpu" : "gpu");
         ApplyTextComboIcons(StickerLocalCpuEngineCombo, _ => "sticker");
         ApplyTextComboIcons(StickerLocalGpuEngineCombo, _ => "sticker");
-        ApplyTextComboIcons(UpscaleLocalCpuEngineCombo, _ => "upscale");
-        ApplyTextComboIcons(UpscaleLocalGpuEngineCombo, _ => "upscale");
     }
 
     private void ApplyComboIcons(System.Windows.Controls.ComboBox combo, Func<string, string?> assetSelector)
@@ -1618,13 +1608,8 @@ public partial class SettingsWindow
             "StickerProviderCombo" => string.Equals(text, "None", StringComparison.OrdinalIgnoreCase)
                 ? "No sticker provider"
                 : $"{text} sticker provider",
-            "UpscaleProviderCombo" => string.Equals(text, "None", StringComparison.OrdinalIgnoreCase)
-                ? "No upscale provider"
-                : $"{text} upscale provider",
             "StickerLocalExecutionCombo" => $"{text} sticker execution mode",
-            "UpscaleLocalExecutionCombo" => $"{text} upscale execution mode",
             "StickerLocalCpuEngineCombo" or "StickerLocalGpuEngineCombo" => $"{text} sticker model",
-            "UpscaleLocalCpuEngineCombo" or "UpscaleLocalGpuEngineCombo" => $"{text} upscale model",
             "TranslateFrom" => string.Format(LocalizationService.Translate("{0} source language"), LocalizationService.Translate(text)),
             "TranslateTo" => string.Format(LocalizationService.Translate("{0} target language"), LocalizationService.Translate(text)),
             "MicrophoneDevice" => string.Format(LocalizationService.Translate("Microphone device {0}"), text),
@@ -1644,16 +1629,8 @@ public partial class SettingsWindow
                 "Local (CPU/GPU)" => LocalizationService.Translate("Use the local sticker runtime configured below."),
                 _ => string.Format(LocalizationService.Translate("Use {0} for cloud background removal."), text)
             },
-            "UpscaleProviderCombo" => text switch
-            {
-                "None" => LocalizationService.Translate("Do not upscale captures."),
-                "Local (CPU/GPU)" => LocalizationService.Translate("Use the local upscale runtime configured below."),
-                _ => string.Format(LocalizationService.Translate("Use {0} for cloud upscaling."), text)
-            },
             "StickerLocalExecutionCombo" => string.Format(LocalizationService.Translate("Run local sticker processing on {0}."), LocalizationService.Translate(text)),
-            "UpscaleLocalExecutionCombo" => string.Format(LocalizationService.Translate("Run local upscaling on {0}."), LocalizationService.Translate(text)),
             "StickerLocalCpuEngineCombo" or "StickerLocalGpuEngineCombo" => string.Format(LocalizationService.Translate("Use {0} for local sticker background removal."), text),
-            "UpscaleLocalCpuEngineCombo" or "UpscaleLocalGpuEngineCombo" => string.Format(LocalizationService.Translate("Use {0} for local upscaling."), text),
             "TranslateFrom" => string.Format(LocalizationService.Translate("Use {0} as the default translation source."), LocalizationService.Translate(text)),
             "TranslateTo" => string.Format(LocalizationService.Translate("Use {0} as the default translation target."), LocalizationService.Translate(text)),
             "MicrophoneDevice" => string.Format(LocalizationService.Translate("Use {0} for microphone recording."), text),
@@ -1789,7 +1766,7 @@ public partial class SettingsWindow
         iconFrame.SetValue(Border.ClipToBoundsProperty, true);
         iconFrame.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         iconFrame.SetValue(FrameworkElement.MarginProperty, new Thickness(0, 0, 8, 0));
-        iconFrame.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(SettingsComboOption.IconBackground)));
+        iconFrame.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding(nameof(SettingsComboOption.IconBackground)) { Mode = System.Windows.Data.BindingMode.OneTime });
 
         var icon = new FrameworkElementFactory(typeof(System.Windows.Controls.Image));
         icon.SetValue(FrameworkElement.WidthProperty, 14.0);
@@ -1798,7 +1775,7 @@ public partial class SettingsWindow
         icon.SetValue(FrameworkElement.ClipToBoundsProperty, true);
         icon.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
         icon.SetValue(FrameworkElement.HorizontalAlignmentProperty, System.Windows.HorizontalAlignment.Center);
-        icon.SetBinding(System.Windows.Controls.Image.SourceProperty, new System.Windows.Data.Binding(nameof(SettingsComboOption.Icon)));
+        icon.SetBinding(System.Windows.Controls.Image.SourceProperty, new System.Windows.Data.Binding(nameof(SettingsComboOption.Icon)) { Mode = System.Windows.Data.BindingMode.OneTime });
         iconFrame.AppendChild(icon);
         root.AppendChild(iconFrame);
 
@@ -1806,7 +1783,7 @@ public partial class SettingsWindow
         label.SetValue(FrameworkElement.WidthProperty, SettingsComboTextWidth);
         label.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
         label.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
-        label.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(SettingsComboOption.Text)));
+        label.SetBinding(TextBlock.TextProperty, new System.Windows.Data.Binding(nameof(SettingsComboOption.Text)) { Mode = System.Windows.Data.BindingMode.OneTime });
         root.AppendChild(label);
 
         s_settingsComboItemTemplate = new DataTemplate

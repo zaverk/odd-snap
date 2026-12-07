@@ -26,6 +26,14 @@ public sealed partial class RegionOverlayForm
     {
         base.OnShown(e);
         _toolbarAnim = 1f;
+        if (IsEditor)
+        {
+            FollowEditorWindow();
+            Activate();
+            QueueToolbarReady();
+            return;
+        }
+
         CaptureWindowExclusion.Apply(this);
         WindowDetector.RegisterIgnoredWindow(Handle);
         Native.User32.SetWindowPos(Handle, Native.User32.HWND_TOPMOST,
@@ -34,6 +42,9 @@ public sealed partial class RegionOverlayForm
         Activate();
         Focus();
         _escapeHook = CaptureEscapeKeyHook.Install(this, Cancel);
+        _stayOnTopTimer = new System.Windows.Forms.Timer { Interval = 100 };
+        _stayOnTopTimer.Tick += (_, _) => StayAboveWindowBehind();
+        _stayOnTopTimer.Start();
         QueueToolbarReady();
         Invalidate();
 
@@ -52,6 +63,25 @@ public sealed partial class RegionOverlayForm
                 }
                 catch { }
             });
+        }
+    }
+
+    /// <summary>Some fullscreen games put themselves back on top, which hides the overlay while it still takes the input.</summary>
+    private void StayAboveWindowBehind()
+    {
+        if (_allowDeactivation || _windowBehind == IntPtr.Zero || IsDisposed || Disposing || !Visible)
+            return;
+
+        for (var above = Native.User32.GetWindow(Handle, Native.User32.GW_HWNDPREV);
+             above != IntPtr.Zero;
+             above = Native.User32.GetWindow(above, Native.User32.GW_HWNDPREV))
+        {
+            if (above != _windowBehind)
+                continue;
+
+            Native.User32.SetWindowPos(Handle, Native.User32.HWND_TOPMOST, 0, 0, 0, 0,
+                Native.User32.SWP_NOMOVE | Native.User32.SWP_NOSIZE | Native.User32.SWP_NOACTIVATE);
+            return;
         }
     }
 
@@ -170,7 +200,7 @@ public sealed partial class RegionOverlayForm
     {
         base.OnDeactivate(e);
 
-        if (_allowDeactivation || IsDisposed || Disposing || !Visible)
+        if (IsEditor || _allowDeactivation || IsDisposed || Disposing || !Visible)
             return;
 
         BeginInvoke(new Action(() =>
@@ -210,8 +240,11 @@ public sealed partial class RegionOverlayForm
             _toolbarForm.Bounds = bounds;
     }
 
-    private static Rectangle[] GetScreenWorkingAreas()
+    private Rectangle[] GetScreenWorkingAreas()
     {
+        if (IsEditor)
+            return [_virtualBounds];
+
         var screens = Screen.AllScreens;
         var workingAreas = new Rectangle[screens.Length];
         for (int i = 0; i < screens.Length; i++)
@@ -587,6 +620,12 @@ public sealed partial class RegionOverlayForm
 
     private void Cancel()
     {
+        if (IsEditor)
+        {
+            EscapeEditor();
+            return;
+        }
+
         if (_cancelRequested)
             return;
 
@@ -608,23 +647,27 @@ public sealed partial class RegionOverlayForm
 
     internal void CancelFromShortcut() => Cancel();
 
+    private bool _released;
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !_released)
         {
-            DisposeCutOutBitmaps();
+            // Closing the windows that belong to this one can still ask it to paint, without its pictures.
+            _released = true;
+            DisposeOwnedPictures();
             DisposeCapturedCursor();
-        }
-        if (disposing)
-        {
+            DisposeRedactedScreenshot();
             if (_currentOverlay == this)
                 _currentOverlay = null;
             if (IsHandleCreated)
+            {
                 CaptureWindowExclusion.Unregister(Handle);
+                WindowDetector.UnregisterIgnoredWindow(Handle);
+            }
             _escapeHook?.Dispose();
             _escapeHook = null;
             ClearCrosshairGuides();
-            WindowDetector.UnregisterIgnoredWindow(Handle);
             WindowDetector.ClearSnapshot();
             if (_toolbarForm != null)
                 WindowDetector.UnregisterIgnoredWindow(_toolbarForm.Handle);
@@ -636,6 +679,7 @@ public sealed partial class RegionOverlayForm
             _toolbarForm?.Dispose();
             _toolbarToolTip?.Dispose();
             _animTimer.Dispose();
+            _stayOnTopTimer?.Dispose();
             _pickerTimer.Dispose();
             _autoDetectTimer.Dispose();
             _selectionMoveTimer.Dispose();
@@ -661,5 +705,5 @@ public sealed partial class RegionOverlayForm
     }
 
     protected override CreateParams CreateParams
-    { get { var cp = base.CreateParams; cp.ExStyle |= 0x80; return cp; } }
+    { get { var cp = base.CreateParams; if (!IsEditor) cp.ExStyle |= 0x80; return cp; } }
 }

@@ -13,7 +13,7 @@ public sealed partial class RegionOverlayForm : Form
 {
     private Bitmap _screenshot; // replaced by the cut out tool
     private readonly int _bmpW, _bmpH;
-    private readonly Rectangle _virtualBounds;
+    private Rectangle _virtualBounds; // moves with the editor window
     private readonly WindowDetectionMode _windowDetectionMode;
     private readonly CenterSelectionAspectRatio _centerSelectionAspectRatio;
 
@@ -32,8 +32,9 @@ public sealed partial class RegionOverlayForm : Form
     private ToolDef[] _flyoutTools = Array.Empty<ToolDef>();
     private List<string>? _toolbarToolOrderIds;
     private List<string>? _toolbarPinnedToolIds;
-    private int BtnCount => _mainBarTools.Length + (_flyoutTools.Length > 0 ? 1 : 0) + (_regionEditing ? 1 : 0) + 2; // +more +confirm +color +close
-    private int ColorButtonIndex => BtnCount - 2;
+    private int BtnCount => _mainBarTools.Length + (_flyoutTools.Length > 0 ? 1 : 0) + (_regionEditing ? 1 : 0) + EndButtonCount; // +more +confirm +color +close
+    private int EndButtonCount => IsEditor ? 1 : 2; // the editor closes like any window
+    private int ColorButtonIndex => BtnCount - EndButtonCount;
     private int _moreButtonIndex = -1; // index of "..." button in _toolbarButtons
     private Rectangle[] _toolbarButtons = Array.Empty<Rectangle>();
     private string[] _toolbarIcons = Array.Empty<string>();
@@ -70,6 +71,11 @@ public sealed partial class RegionOverlayForm : Form
     private ToolbarForm? _toolbarForm;
     private bool _allowDeactivation;
     private bool _cancelRequested;
+    /// <summary>Closing when the button goes down would leave its release, and the menu it opens, to the window below.</summary>
+    private bool _cancelOnRightUp;
+    /// <summary>What was in use when the capture started, like a game.</summary>
+    private IntPtr _windowBehind;
+    private System.Windows.Forms.Timer? _stayOnTopTimer;
     private Point _pendingAutoDetectPoint = Point.Empty;
     private bool _autoDetectQueued;
     private long _lastAutoDetectFrameMs;
@@ -107,8 +113,7 @@ public sealed partial class RegionOverlayForm : Form
     private const int MagOff = 8;
 
     // Typed undo stack: all annotations in creation order
-    private readonly List<Annotation> _undoStack = new();
-    private readonly List<Annotation> _redoStack = new();
+    private readonly List<Annotation> _drawings = new();
     private Bitmap? _committedAnnotationsBitmap;
     private readonly GdiBlitSource _backgroundBlit = new();
     private bool _committedAnnotationsDirty = true;
@@ -174,7 +179,7 @@ public sealed partial class RegionOverlayForm : Form
     private Rectangle _selectHandleBounds; // cached bounds for handle hit-testing
     private Annotation? _selectResizeOriginalAnnotation;
     private Annotation? _selectPreviewAnnotation;
-    // Index in _undoStack to skip when rebuilding the committed bitmap.
+    // Index in _drawings to skip when rebuilding the committed bitmap.
     // While a select drag/resize is active, the live preview is the only
     // rendering of that annotation — without skipping, you see a ghost at
     // the original position.
@@ -209,11 +214,10 @@ public sealed partial class RegionOverlayForm : Form
     private RectangleF _textColorBtnRect;
     private bool _colorPickerForText; // opened from the text toolbar
 
-    /// <summary>When editing an existing image: where the image sits. Enter saves this area.</summary>
+    /// <summary>When editing an existing image: where the image sits on the canvas.</summary>
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
-    public Rectangle EditorBounds { get; set; }
+    public Rectangle EditorBounds { get; private set; }
     private int _hoveredTextBtn = -1; // 0=B, 1=I, 2=S, 3=Sh, 4=Font, -1=none
-    private string _textBtnTooltip = "";
     private int _textResizeHandle = -1;
     private bool _textResizing;
     private Point _textResizeStart;
@@ -260,10 +264,11 @@ public sealed partial class RegionOverlayForm : Form
     private bool _emojiWarmupPending;
     private const int EmojiPickerColumns = 8;
     private const int EmojiPickerVisibleRows = 4;
-    private const int EmojiPickerIconSize = 32;
-    private const int EmojiPickerPadding = 8;
-    private const int EmojiPickerSearchBarHeight = 32;
-    private const float EmojiPickerRenderSize = 22f;
+    private static int EmojiPickerIconSize => UiChrome.ScaleInt(32);
+    private static int EmojiPickerPadding => UiChrome.ScaleInt(8);
+    private static int EmojiPickerSearchBarHeight => UiChrome.ScaleInt(32);
+    private static float EmojiPickerRenderSize => UiChrome.ScaleFloat(22f);
+    private static int EmojiPickerWidth => EmojiPickerColumns * (EmojiPickerIconSize + EmojiPickerPadding) + EmojiPickerPadding + UiChrome.ScaleInt(6);
 
     // Full emoji palette (searchable by name - includes semantic tags after |)
     private static readonly (string emoji, string name)[] EmojiPalette = {
@@ -372,7 +377,6 @@ public sealed partial class RegionOverlayForm : Form
     public event Action<string>? ColorPicked;
     public event Action<Rectangle>? ScanRegionSelected;
     public event Action<Rectangle>? StickerRegionSelected;
-    public event Action<Rectangle>? UpscaleRegionSelected;
     public event Action<string>? ToolbarActionRequested;
     public event Action? SelectionCancelled;
 
@@ -380,7 +384,14 @@ public sealed partial class RegionOverlayForm : Form
         CaptureMode initialMode = CaptureMode.Rectangle,
         WindowDetectionMode windowDetectionMode = WindowDetectionMode.WindowOnly,
         CenterSelectionAspectRatio centerSelectionAspectRatio = CenterSelectionAspectRatio.Free)
+        : this(screenshot, virtualBounds, initialMode, windowDetectionMode, centerSelectionAspectRatio, editorImage: null)
     {
+    }
+
+    private RegionOverlayForm(Bitmap screenshot, Rectangle virtualBounds, CaptureMode initialMode,
+        WindowDetectionMode windowDetectionMode, CenterSelectionAspectRatio centerSelectionAspectRatio, Bitmap? editorImage)
+    {
+        _editorImage = editorImage;
         _screenshot = screenshot;
         _virtualBounds = virtualBounds;
         _windowDetectionMode = windowDetectionMode;
@@ -431,7 +442,11 @@ public sealed partial class RegionOverlayForm : Form
         _selectionMoveTimer = new System.Windows.Forms.Timer { Interval = UiChrome.FrameIntervalMs };
         _selectionMoveTimer.Tick += (_, _) => FlushPendingSelectionDragMove();
 
-        _currentOverlay = this;
+        if (!IsEditor)
+        {
+            _currentOverlay = this;
+            _windowBehind = Native.User32.GetForegroundWindow();
+        }
     }
 
     public static bool TrySwitchCurrentOverlayMode(CaptureMode mode)
@@ -478,6 +493,8 @@ public sealed partial class RegionOverlayForm : Form
                  ControlStyles.OptimizedDoubleBuffer |
                  ControlStyles.Opaque, true);
         KeyPreview = true;
+        if (IsEditor)
+            SetupEditorWindow();
     }
 
     private static int GroupGap => UiChrome.ScaledToolbarGroupGap; // spacing between tool groups (includes separator line)
@@ -528,7 +545,7 @@ public sealed partial class RegionOverlayForm : Form
         for (int i = 0; i < _mainBarTools.Length; i++)
         {
             _toolbarIcons[i] = GetToolbarIconId(_mainBarTools[i].Id);
-            _toolbarLabels[i] = LocalizationService.Translate(_mainBarTools[i].Label);
+            _toolbarLabels[i] = LocalizationService.Translate(IsEditor && _mainBarTools[i].Id == "rect" ? "Crop" : _mainBarTools[i].Label);
             _toolbarToolIds[i] = _mainBarTools[i].Id;
             _toolbarModes[i] = _mainBarTools[i].Mode;
         }
@@ -558,11 +575,14 @@ public sealed partial class RegionOverlayForm : Form
         _toolbarLabels[idx] = LocalizationService.Translate("Color");
         _toolbarToolIds[idx] = "color";
         _toolbarModes[idx] = null;
-        idx++;
-        _toolbarIcons[idx] = "close";
-        _toolbarLabels[idx] = LocalizationService.Translate("Close (Esc)");
-        _toolbarToolIds[idx] = "close";
-        _toolbarModes[idx] = null;
+        if (!IsEditor)
+        {
+            idx++;
+            _toolbarIcons[idx] = "close";
+            _toolbarLabels[idx] = LocalizationService.Translate("Close (Esc)");
+            _toolbarToolIds[idx] = "close";
+            _toolbarModes[idx] = null;
+        }
 
         _toolbarRect = anchorToSelection
             ? SelectionEditGeometry.GetAnchoredToolbarRect(
@@ -623,7 +643,7 @@ public sealed partial class RegionOverlayForm : Form
         while (mainBarTools.Count > 1)
         {
             bool hasMore = flyoutTools.Count > 0;
-            int buttonCount = mainBarTools.Count + (hasMore ? 1 : 0) + (_regionEditing ? 1 : 0) + 2;
+            int buttonCount = mainBarTools.Count + (hasMore ? 1 : 0) + (_regionEditing ? 1 : 0) + EndButtonCount;
             var separators = GetToolbarSeparatorIndices(mainBarTools, hasMore);
             int span = GetToolbarPrimarySpan(buttonCount, separators.Length, buttonSize, buttonSpacing, pad);
             if (span <= availablePrimarySpan)
@@ -640,6 +660,9 @@ public sealed partial class RegionOverlayForm : Form
 
     private ToolDef[] GetOrderedAvailableToolbarItems()
     {
+        if (IsEditor)
+            return ToolDef.AllTools.Where(tool => tool.Group == 1 && _visibleTools.Contains(tool)).Append(ToolDef.AllTools.First(tool => tool.Id == "rect")).OrderBy(tool => tool.Id switch { "select" => 0, "rect" => 1, _ => 2 }).ToArray();
+
         var enabled = new HashSet<string>(_visibleTools.Select(t => t.Id), StringComparer.OrdinalIgnoreCase);
         var known = ToolDef.AllToolbarItems().ToDictionary(t => t.Id, StringComparer.OrdinalIgnoreCase);
         var order = _toolbarToolOrderIds is { Count: > 0 }
@@ -679,7 +702,7 @@ public sealed partial class RegionOverlayForm : Form
 
     private HashSet<string> GetPinnedToolbarIds() =>
         new(
-            _toolbarPinnedToolIds ?? ToolDef.DefaultPinnedToolbarIds(),
+            IsEditor ? ToolDef.DefaultToolbarOrderIds() : _toolbarPinnedToolIds ?? ToolDef.DefaultPinnedToolbarIds(),
             StringComparer.OrdinalIgnoreCase);
 
     private static string GetToolbarIconId(string toolId) => toolId switch
@@ -691,12 +714,13 @@ public sealed partial class RegionOverlayForm : Form
         _ => toolId
     };
 
-    private static int[] GetToolbarSeparatorIndices(IReadOnlyList<ToolDef> mainBarTools, bool hasMore)
+    private int[] GetToolbarSeparatorIndices(IReadOnlyList<ToolDef> mainBarTools, bool hasMore)
     {
         var gaps = new List<int>();
         for (int i = 0; i < mainBarTools.Count - 1; i++)
         {
-            if (mainBarTools[i].Group != mainBarTools[i + 1].Group || mainBarTools[i].Mode == CaptureMode.Freeform)
+            // While capturing there are only a few drawing tools, which are fine as one group.
+            if (mainBarTools[i].Section != mainBarTools[i + 1].Section && (IsEditor || mainBarTools[i].Group != 1 || mainBarTools[i + 1].Group != 1))
                 gaps.Add(i);
         }
 

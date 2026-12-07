@@ -26,7 +26,12 @@ public sealed partial class RegionOverlayForm
     private static bool IsCursorTool(ToolDef tool) =>
         string.Equals(tool.Id, CursorToolId, StringComparison.OrdinalIgnoreCase);
 
-    private string GetCursorToolHint() => Services.LocalizationService.Translate(_cutOutHistory.Count > 0
+    /// <summary>The screenshot the cursor pixels belong to. A cut out replaces it; undoing brings it back.</summary>
+    private Bitmap? _cursorScreenshot;
+
+    private bool CursorPixelsEditable => _cursorImage is not null && ReferenceEquals(_screenshot, _cursorScreenshot);
+
+    private string GetCursorToolHint() => Services.LocalizationService.Translate(!CursorPixelsEditable
         ? "Undo the cut out to change this."
         : _cursorShown ? "The cursor is in the capture." : "The cursor is left out of the capture.");
 
@@ -43,6 +48,7 @@ public sealed partial class RegionOverlayForm
         _cursorImage = image;
         _cursorImageLocation = location;
         _cursorShown = false;
+        _cursorScreenshot = _screenshot;
         if (image is not null && show)
             DrawCursorIntoScreenshot(true);
     }
@@ -53,7 +59,7 @@ public sealed partial class RegionOverlayForm
             return;
 
         // A cut out rebuilt the screenshot around the cursor's pixels; undo it first.
-        if (_cutOutHistory.Count > 0)
+        if (!CursorPixelsEditable)
             return;
 
         DrawCursorIntoScreenshot(!_cursorShown);

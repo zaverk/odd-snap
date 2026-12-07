@@ -22,7 +22,7 @@ using FontFamily = System.Windows.Media.FontFamily;
 
 namespace OddSnap.UI;
 
-internal enum RecentCaptureAction { Open, Edit, Copy, CopyPath, Reveal, Delete }
+internal enum RecentCaptureAction { Open, Edit, Float, Copy, CopyPath, Reveal, Delete }
 
 internal sealed class RecentCapturesWindow : Window
 {
@@ -84,14 +84,14 @@ internal sealed class RecentCapturesWindow : Window
         _items.MouseDoubleClick += async (_, e) =>
         {
             if (!IsButtonSource(e.OriginalSource) && _items.SelectedItem is ListBoxItem { Tag: HistoryEntry entry })
-                await RunAction(entry, RecentCaptureAction.Open);
+                await RunAction(entry, RecentCaptureAction.Edit);
         };
         _items.PreviewKeyDown += async (_, e) =>
         {
             if (IsButtonSource(e.OriginalSource) || _items.SelectedItem is not ListBoxItem { Tag: HistoryEntry entry }) return;
             var action = e.Key switch
             {
-                Key.Enter => RecentCaptureAction.Open,
+                Key.Enter => RecentCaptureAction.Edit,
                 Key.Delete => RecentCaptureAction.Delete,
                 Key.C when Keyboard.Modifiers == ModifierKeys.Control => RecentCaptureAction.Copy,
                 _ => (RecentCaptureAction?)null
@@ -301,12 +301,15 @@ internal sealed class RecentCapturesWindow : Window
                 actions.Children.Add(copy);
                 var more = CreateIconButton("More capture actions", "\uE712");
                 var menu = CreateMenu();
-                AddAction(menu, "Open", entry, RecentCaptureAction.Open);
+                AddAction(menu, "Edit", entry, RecentCaptureAction.Edit);
                 if (entry.Kind is not (HistoryKind.Video or HistoryKind.Gif))
-                    AddAction(menu, "Edit", entry, RecentCaptureAction.Edit);
+                    AddAction(menu, "Pin on top", entry, RecentCaptureAction.Float);
                 AddAction(menu, "Copy", entry, RecentCaptureAction.Copy);
                 AddAction(menu, "Copy file path", entry, RecentCaptureAction.CopyPath);
                 AddAction(menu, "Show in folder", entry, RecentCaptureAction.Reveal);
+                AddAction(menu, "Open in default app", entry, RecentCaptureAction.Open);
+                if (entry.Kind is not (HistoryKind.Video or HistoryKind.Gif))
+                    menu.Items.Add(OpenInAiMenu.Create(entry));
                 menu.Items.Add(new Separator());
                 AddAction(menu, "Delete", entry, RecentCaptureAction.Delete);
                 more.ContextMenu = menu;

@@ -10,6 +10,10 @@ using OddSnap.Services;
 
 namespace OddSnap.Capture;
 
+/// <summary>Where and how one recording is made in a given format.</summary>
+public sealed record RecordingTarget(
+    RecordingFormat Format, int Fps, string SavePath, bool RecordMicrophone, bool RecordDesktopAudio, WebcamOptions? Webcam);
+
 /// <summary>
 /// Two-phase form: first shows fullscreen overlay for region selection,
 /// then stays fullscreen but transparent during recording while a separate
@@ -48,30 +52,45 @@ public sealed partial class RecordingForm : Form
     private GifRecorder? _recorder;
     private VideoRecorder? _videoRecorder;
     private int _recordingStopRequested;
-    private readonly int _fps;
+    private int _fps;
     private readonly int _maxDuration;
-    private readonly Models.RecordingFormat _format;
+    private Models.RecordingFormat _format;
     private readonly int _maxHeight;
     private readonly bool _showCursor;
-    private readonly bool _recordMic;
+    private bool _recordMic;
     private readonly string? _micDeviceId;
-    private readonly bool _recordDesktop;
+    private bool _recordDesktop;
     private readonly string? _desktopDeviceId;
-    private readonly Models.WebcamOptions? _webcam;
+    private Models.WebcamOptions? _webcam;
     private readonly bool _showMagnifier;
     private readonly CaptureMagnifierHelper? _magHelper;
     private LiveSelectionAdornerForm? _selectionAdorner;
     private CaptureEscapeKeyHook? _escapeHook;
     private readonly CancellationTokenSource _windowSnapshotCts = new();
     private System.Windows.Forms.Timer? _tickTimer;
-    private readonly string _savePath;
+    private string _savePath;
+
+    /// <summary>Set when the format can still be changed while choosing the area.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Func<RecordingFormat, RecordingTarget>? TargetForFormat { get; init; }
+
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public bool ShowClicks { get; init; }
+
+    /// <summary>Which keys to show in the recording, or null for none.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public RecordingKeys? ShownKeys { get; init; }
+
+    /// <summary>Seconds to cut off the start and end of the finished recording.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public (double Start, double End) Trim { get; init; }
+
+    private RecordingInputOverlay? _inputOverlay;
 
     // Screen-relative selection (stays valid after phase change)
     private Rectangle _recordRegion; // in form coords, persisted
 
-    // Toolbar (recording phase) - positioned relative to form
-    private Rectangle _toolbarRect;
-    private RecordingToolbarForm? _recordingToolbarForm;
+    private CaptureControlBar? _controlBar;
     private RecordingBorderForm? _recordingBorderForm;
 
     // TransparencyKey color - any color that won't appear in UI
@@ -79,15 +98,8 @@ public sealed partial class RecordingForm : Form
 
     // Cached GDI objects for paint
     private readonly Font _readoutFont = UiChrome.ChromeFont(9f, FontStyle.Bold);
-    private readonly Font _hintFont = UiChrome.ChromeFont(UiChrome.ChromeHintSize);
-    private readonly SolidBrush _hintBrush = new(UiChrome.SurfaceTextMuted);
-    private readonly SolidBrush _dotBrush = new(Color.FromArgb(240, 239, 68, 68));
-    private readonly Pen _ringPen = new(Color.FromArgb(80, 239, 68, 68), 1.5f);
-    private readonly Font _timeFont = UiChrome.ChromeFont(UiChrome.ChromeTitleSize, FontStyle.Bold);
-    private readonly SolidBrush _timeBrush = new(UiChrome.SurfaceTextPrimary);
-    private readonly Font _encFont = UiChrome.ChromeFont(10f, FontStyle.Bold);
-    private readonly SolidBrush _encTextBrush = new(UiChrome.SurfaceTextSecondary);
-    private readonly SolidBrush _spinBrush = new(Color.FromArgb(200, 239, 68, 68));
+    private readonly Font _hintFont = CaptureHint.CreateFont();
+    private RecordingFormatBar? _formatBar;
 
     public RecordingForm(Bitmap? screenshot, Rectangle virtualBounds, int fps, string savePath,
                          Models.RecordingFormat format = Models.RecordingFormat.GIF, int maxHeight = 0,
@@ -132,7 +144,7 @@ public sealed partial class RecordingForm : Form
         if (screenshot is null)
         {
             Opacity = 0.01;
-            _selectionAdorner = new LiveSelectionAdornerForm(_virtualBounds, "Drag to select recording area");
+            _selectionAdorner = new LiveSelectionAdornerForm(_virtualBounds, SelectionHint);
         }
         KeyPreview = true;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint |
@@ -152,6 +164,11 @@ public sealed partial class RecordingForm : Form
     protected override void OnShown(EventArgs e)
     {
         base.OnShown(e);
+        if (TargetForFormat is not null)
+        {
+            _formatBar = new RecordingFormatBar(SelectionHint, _hintFont, _virtualBounds);
+            Invalidate();
+        }
         // Do not apply WDA_EXCLUDEFROMCAPTURE to this full-screen surface.
         // On some Windows 10 hybrid/HDR systems it blanks the whole recording region.
         User32.SetWindowPos(Handle, User32.HWND_TOPMOST, 0, 0, 0, 0,
@@ -174,7 +191,40 @@ public sealed partial class RecordingForm : Form
             CancelFromEscape();
             return true;
         }
+        if (_state == State.Selecting && TargetForFormat is not null && keyData is Keys.Tab or (Keys.Tab | Keys.Shift))
+        {
+            int count = RecordingFormatBar.Formats.Length;
+            int current = Array.FindIndex(RecordingFormatBar.Formats, choice => choice.Format == _format);
+            SwitchFormat(RecordingFormatBar.Formats[(current + (keyData == Keys.Tab ? 1 : count - 1)) % count].Format);
+            return true;
+        }
         return base.ProcessCmdKey(ref msg, keyData);
+    }
+
+    /// <summary>Changes the format of this recording only; the one in Settings stays.</summary>
+    private void SwitchFormat(RecordingFormat format)
+    {
+        if (TargetForFormat is null || format == _format)
+            return;
+
+        (_format, _fps, _savePath, _recordMic, _recordDesktop, _webcam) = TargetForFormat(format);
+        Invalidate();
+    }
+
+    private bool IsOnFormatBar(Point location) => _formatBar is not null && !_isDragging && _formatBar.Bounds.Contains(location);
+
+    private void UpdateFormatBarHover(Point location)
+    {
+        if (_formatBar is null)
+            return;
+
+        var hovered = IsOnFormatBar(location) ? _formatBar.FormatAt(location) : null;
+        Cursor = !IsOnFormatBar(location) ? Cursors.Cross : hovered is null ? Cursors.Default : Cursors.Hand;
+        if (hovered == _formatBar.Hovered)
+            return;
+
+        _formatBar.Hovered = hovered;
+        Invalidate(_formatBar.Bounds);
     }
 
     protected override void OnKeyDown(KeyEventArgs e)
@@ -207,6 +257,13 @@ public sealed partial class RecordingForm : Form
 
     protected override void OnMouseDown(MouseEventArgs e)
     {
+        if (_state == State.Selecting && IsOnFormatBar(e.Location))
+        {
+            if (e.Button == MouseButtons.Left && _formatBar!.FormatAt(e.Location) is { } format)
+                SwitchFormat(format);
+            return;
+        }
+
         if (_state == State.Selecting && e.Button == MouseButtons.Left)
         {
             _clickAutoDetectRect = _autoDetectRect.Contains(e.Location)
@@ -219,13 +276,15 @@ public sealed partial class RecordingForm : Form
             _dragStart = e.Location;
             _selectionCursor = e.Location;
             _selection = Rectangle.Empty;
+            if (_formatBar is not null) // out of the way while dragging
+                Invalidate(InflateForRepaint(_formatBar.Bounds, WindowsDockRenderer.ShadowExtent * 2));
             UpdateLiveSelectionAdorner();
             if (!oldAutoDetectRect.IsEmpty)
                 Invalidate(InflateForRepaint(oldAutoDetectRect, 16));
         }
         else if (_state == State.Recording && e.Button == MouseButtons.Left)
         {
-            // Recording controls live in RecordingToolbarForm so they can be
+            // Recording controls live in CaptureControlBar so they can be
             // excluded from screen/GIF capture without excluding this full-screen surface.
         }
     }
@@ -234,6 +293,14 @@ public sealed partial class RecordingForm : Form
     {
         if (_state == State.Selecting)
         {
+            UpdateFormatBarHover(e.Location);
+            if (IsOnFormatBar(e.Location))
+            {
+                ClearAutoDetectRect();
+                _magHelper?.Close();
+                return;
+            }
+
             if (_isDragging)
             {
                 var oldSelection = _selection;
@@ -295,7 +362,7 @@ public sealed partial class RecordingForm : Form
         if (_state == State.Selecting)
             PaintSelectionPhase(g);
         else
-            PaintRecordingPhase(g);
+            g.Clear(TransKey);
     }
 
     private void PaintSelectionPhase(Graphics g)
@@ -322,7 +389,7 @@ public sealed partial class RecordingForm : Form
                 g,
                 PointToClient(Cursor.Position),
                 _selection,
-                _hintFont,
+                _readoutFont,
                 ClientRectangle,
                 GetRecordingReadoutDetails());
         }
@@ -333,22 +400,22 @@ public sealed partial class RecordingForm : Form
                 g,
                 PointToClient(Cursor.Position),
                 _autoDetectRect,
-                _hintFont,
+                _readoutFont,
                 ClientRectangle,
                 GetRecordingReadoutDetails());
         }
-        else
+        else if (_formatBar is null)
         {
-            g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-            string hint = _windowDetectionMode == WindowDetectionMode.Off
-                ? "Drag to select recording area"
-                : "Click a window or drag to select recording area";
-            var hintSz = g.MeasureString(hint, _hintFont);
-            g.DrawString(hint, _hintFont, _hintBrush,
-                Width / 2f - hintSz.Width / 2f, Height / 2f - hintSz.Height / 2f);
+            CaptureHint.Draw(g, SelectionHint, _hintFont, CaptureHint.GetBounds(SelectionHint, _hintFont, _virtualBounds));
         }
 
+        if (!_isDragging)
+            _formatBar?.Paint(g, _format);
     }
+
+    private string SelectionHint => _windowDetectionMode == WindowDetectionMode.Off
+        ? "Drag to select recording area"
+        : "Click a window or drag to select recording area";
 
     private void UpdateLiveSelectionAdorner()
     {
@@ -383,9 +450,12 @@ public sealed partial class RecordingForm : Form
         });
     }
 
-    private void UpdateAutoDetectRect(Point location)
+    private void ClearAutoDetectRect() => SetAutoDetectRect(Rectangle.Empty);
+
+    private void UpdateAutoDetectRect(Point location) => SetAutoDetectRect(ResolveWindowRect(location));
+
+    private void SetAutoDetectRect(Rectangle detected)
     {
-        var detected = ResolveWindowRect(location);
         if (detected == _autoDetectRect)
             return;
 
@@ -436,92 +506,10 @@ public sealed partial class RecordingForm : Form
         Rectangle detectedWindow) =>
         hasDragged ? draggedSelection : detectedWindow;
 
-    private void PaintRecordingPhase(Graphics g)
+    private string GetRecordingStatus()
     {
-        g.Clear(TransKey);
-        if (_state == State.Recording)
-            return;
-
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.CompositingMode = CompositingMode.SourceOver;
-        g.CompositingQuality = CompositingQuality.AssumeLinear;
-        g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        g.PixelOffsetMode = PixelOffsetMode.None;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-
-        if (_state == State.Encoding)
-        {
-            WindowsDockRenderer.PaintSurface(g, _toolbarRect);
-
-            float spinX = _toolbarRect.X + 14;
-            float spinY = _toolbarRect.Y + _toolbarRect.Height / 2f - 4;
-            g.FillEllipse(_spinBrush, spinX, spinY, 8, 8);
-
-            string encLabel = _format == Models.RecordingFormat.GIF ? "Encoding GIF..." : "Saving...";
-            var encRect = new RectangleF(spinX + 16, _toolbarRect.Y, _toolbarRect.Width - 30, _toolbarRect.Height);
-            using var encFormat = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap };
-            g.DrawString(encLabel, _encFont, _encTextBrush, encRect, encFormat);
-        }
-    }
-
-    internal void PaintRecordingToolbarTo(Graphics g, Rectangle bounds, int hoveredButton)
-    {
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.CompositingMode = CompositingMode.SourceOver;
-        g.CompositingQuality = CompositingQuality.AssumeLinear;
-        g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        g.PixelOffsetMode = PixelOffsetMode.None;
-        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
-
-        WindowsDockRenderer.PaintSurface(g, bounds);
-
         var elapsed = _recorder?.Elapsed ?? _videoRecorder?.Elapsed ?? TimeSpan.Zero;
-
-        float dotX = bounds.X + 16;
-        float dotY = bounds.Y + bounds.Height / 2f - 5;
-        bool dotVisible = (int)(elapsed.TotalMilliseconds / 500) % 2 == 0;
-        if (dotVisible)
-            g.FillEllipse(_dotBrush, dotX, dotY, 10, 10);
-        g.DrawEllipse(_ringPen, dotX, dotY, 10, 10);
-
-        string time = $"{(int)elapsed.TotalMinutes:D2}:{elapsed.Seconds:D2}";
-        var stopButton = GetRecordingToolbarStopButton(bounds);
-        var discardButton = GetRecordingToolbarDiscardButton(bounds);
-        var timeRect = new RectangleF(dotX + 18, bounds.Y, stopButton.X - (dotX + 24), bounds.Height);
-        using (var timeFormat = new StringFormat { LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter, FormatFlags = StringFormatFlags.NoWrap })
-            g.DrawString(time, _timeFont, _timeBrush, timeRect, timeFormat);
-
-        DrawIconBtn(g, stopButton, "stopSquare", hoveredButton == 0,
-            UiChrome.SurfaceTextPrimary, active: false);
-        DrawIconBtn(g, discardButton, "close", hoveredButton == 1,
-            UiChrome.SurfaceTextPrimary, active: false);
-    }
-
-    internal static Rectangle GetRecordingToolbarDiscardButton(Rectangle toolbarBounds)
-    {
-        int btnY = toolbarBounds.Y + (toolbarBounds.Height - WindowsDockRenderer.IconButtonSize) / 2;
-        return new Rectangle(toolbarBounds.Right - WindowsDockRenderer.SurfacePadding - WindowsDockRenderer.IconButtonSize,
-            btnY, WindowsDockRenderer.IconButtonSize, WindowsDockRenderer.IconButtonSize);
-    }
-
-    internal static Rectangle GetRecordingToolbarStopButton(Rectangle toolbarBounds)
-    {
-        var discardButton = GetRecordingToolbarDiscardButton(toolbarBounds);
-        return new Rectangle(discardButton.X - WindowsDockRenderer.ButtonSpacing - WindowsDockRenderer.IconButtonSize,
-            discardButton.Y, WindowsDockRenderer.IconButtonSize, WindowsDockRenderer.IconButtonSize);
-    }
-
-    internal void RequestToolbarStop() => StopRecording();
-
-    internal void RequestToolbarDiscard() => DiscardRecording();
-
-    private void DrawIconBtn(Graphics g, Rectangle rect, string iconId, bool hovered,
-        Color iconColor, bool active)
-    {
-        WindowsDockRenderer.PaintButton(g, rect, active, hovered);
-        int alpha = active ? 255 : hovered ? 240 : 200;
-        WindowsDockRenderer.PaintIcon(g, iconId, rect, Color.FromArgb(alpha, iconColor.R, iconColor.G, iconColor.B), active);
+        return $"{LocalizationService.Translate(IsPaused ? "Paused" : "Recording")}  {(int)elapsed.TotalMinutes:D2}:{elapsed.Seconds:D2}";
     }
 
     private static Rectangle NormRect(Point a, Point b)
@@ -539,13 +527,8 @@ public sealed partial class RecordingForm : Form
         return rect;
     }
 
-    private string GetRecordingFormatLabel() => _format switch
-    {
-        Models.RecordingFormat.MP4 => "MP4",
-        Models.RecordingFormat.WebM => "WebM",
-        Models.RecordingFormat.MKV => "MKV",
-        _ => "GIF"
-    };
+    private string GetRecordingFormatLabel()
+        => Array.Find(RecordingFormatBar.Formats, choice => choice.Format == _format).Label;
 
     private string[] GetRecordingReadoutDetails()
         => [$"{GetRecordingFormatLabel()}  {_fps} FPS"];
@@ -609,11 +592,12 @@ public sealed partial class RecordingForm : Form
             }
             _windowSnapshotCts.Cancel();
             WindowDetector.ClearSnapshot();
+            _inputOverlay?.Dispose();
             _escapeHook?.Dispose();
             _escapeHook = null;
             _tickTimer?.Dispose();
-            _recordingToolbarForm?.Dispose();
-            _recordingToolbarForm = null;
+            _controlBar?.Dispose();
+            _controlBar = null;
             _recordingBorderForm?.Dispose();
             _recordingBorderForm = null;
             _recorder?.Dispose();
@@ -624,10 +608,7 @@ public sealed partial class RecordingForm : Form
             _screenshot?.Dispose();
             _screenshot = null;
             _readoutFont.Dispose();
-            _hintFont.Dispose(); _hintBrush.Dispose();
-            _dotBrush.Dispose(); _ringPen.Dispose(); _timeFont.Dispose();
-            _timeBrush.Dispose(); _encFont.Dispose();
-            _encTextBrush.Dispose(); _spinBrush.Dispose();
+            _hintFont.Dispose();
             _windowSnapshotCts.Dispose();
         }
         base.Dispose(disposing);

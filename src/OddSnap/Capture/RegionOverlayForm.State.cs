@@ -42,7 +42,7 @@ public sealed partial class RegionOverlayForm
         }
     }
 
-    private bool IsVerticalDock => CaptureDockSide is CaptureDockSide.Left or CaptureDockSide.Right;
+    private bool IsVerticalDock => !IsEditor && CaptureDockSide is CaptureDockSide.Left or CaptureDockSide.Right;
     // Only used to decide which way popups open from the toolbar. While a selection is
     // being edited the toolbar follows the selection, so popups open toward the free side.
     private bool IsBottomDock => _regionEditing
@@ -191,6 +191,30 @@ public sealed partial class RegionOverlayForm
         return tbBounds.Contains(p);
     }
 
+    /// <summary>Aligns a popup with a toolbar button but keeps it the standard gap away from the toolbar itself.</summary>
+    private Rectangle GetToolbarPopupAnchor(int buttonIndex)
+    {
+        if (buttonIndex < 0 || buttonIndex >= _toolbarButtons.Length)
+            return _toolbarRect;
+
+        var button = _toolbarButtons[buttonIndex];
+        return IsVerticalDock
+            ? new Rectangle(_toolbarRect.X, button.Y, _toolbarRect.Width, button.Height)
+            : new Rectangle(button.X, _toolbarRect.Y, button.Width, _toolbarRect.Height);
+    }
+
+    /// <summary>Drops a popup below the text toolbar, or above it when there is no room.</summary>
+    private Rectangle PositionPopupFromTextToolbar(RectangleF button, Size size)
+    {
+        button = ToView(button);
+        int gap = Helpers.UiChrome.ScaledPopupGap, margin = Helpers.UiChrome.ScaleInt(8);
+        int x = Math.Clamp((int)button.X, margin, Math.Max(margin, ClientSize.Width - size.Width - margin));
+        int y = (int)_textToolbarRect.Bottom + gap;
+        if (y + size.Height > ClientSize.Height - margin)
+            y = Math.Max(margin, (int)_textToolbarRect.Y - size.Height - gap);
+        return new Rectangle(new Point(x, y), size);
+    }
+
     private Rectangle PositionPopupFromAnchor(Rectangle anchor, int width, int height, int gap = -1)
     {
         if (gap < 0)
@@ -228,7 +252,7 @@ public sealed partial class RegionOverlayForm
         => _selectionEnd != Point.Empty ? _selectionEnd : _lastCursorPos;
 
     private bool IsSelectionCaptureMode()
-        => _mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker or CaptureMode.Upscale;
+        => _mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker;
 
     private void InvalidateAutoDetectChrome(Rectangle oldDetect, Rectangle newDetect)
     {
@@ -349,188 +373,12 @@ public sealed partial class RegionOverlayForm
 
     private void AddAnnotation(Annotation annotation)
     {
-        _undoStack.Add(annotation);
-        _redoStack.Clear();
-        MarkCommittedAnnotationsDirty();
-    }
-
-    /// <summary>Returns the bounding rectangle for any annotation type, for hit-testing.</summary>
-    private static Rectangle GetAnnotationBounds(Annotation a) => a switch
-    {
-        ArrowAnnotation arr => RectFromPoints(arr.From, arr.To, Math.Max(8, GetArrowPaintPad(arr.Width))),
-        CurvedArrowAnnotation ca => BoundsOfPoints(ca.Points, Math.Max(8, GetArrowPaintPad(ca.Width))),
-        LineAnnotation ln => RectFromPoints(ln.From, ln.To, Math.Max(6, GetStrokePaintPad(ln.Width))),
-        RulerAnnotation ru => GetRulerPaintBounds(ru.From, ru.To),
-        DrawStroke ds => BoundsOfPoints(ds.Points, Math.Max(4, GetStrokePaintPad(ds.Width))),
-        BlurRect br => br.Rect,
-        HighlightAnnotation hl => hl.Rect,
-        RectShapeAnnotation rs => Rectangle.Inflate(rs.Rect, (int)Math.Ceiling(rs.Width / 2f), (int)Math.Ceiling(rs.Width / 2f)),
-        CircleShapeAnnotation cs => Rectangle.Inflate(cs.Rect, (int)Math.Ceiling(cs.Width / 2f), (int)Math.Ceiling(cs.Width / 2f)),
-        EraserFill ef => ef.Rect,
-        StepNumberAnnotation sn => new Rectangle(sn.Pos.X - 14, sn.Pos.Y - 14, 28, 28),
-        EmojiAnnotation em => new Rectangle(em.Pos.X, em.Pos.Y, (int)em.Size, (int)em.Size),
-        MagnifierAnnotation mg => GetMagnifierPaintBounds(mg.Pos, mg.SrcRect, Size.Empty),
-        TextAnnotation ta => GetTextBounds(ta),
-        _ => Rectangle.Empty
-    };
-
-    private static Rectangle RectFromPoints(Point a, Point b, int pad)
-    {
-        int x = Math.Min(a.X, b.X) - pad;
-        int y = Math.Min(a.Y, b.Y) - pad;
-        int w = Math.Abs(b.X - a.X) + pad * 2;
-        int h = Math.Abs(b.Y - a.Y) + pad * 2;
-        return new Rectangle(x, y, w, h);
-    }
-
-    private static Rectangle BoundsOfPoints(List<Point> pts, int pad)
-    {
-        if (pts.Count == 0) return Rectangle.Empty;
-        int minX = int.MaxValue, minY = int.MaxValue, maxX = int.MinValue, maxY = int.MinValue;
-        foreach (var p in pts) { minX = Math.Min(minX, p.X); minY = Math.Min(minY, p.Y); maxX = Math.Max(maxX, p.X); maxY = Math.Max(maxY, p.Y); }
-        return new Rectangle(minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2);
-    }
-
-    private static Rectangle GetTextBounds(TextAnnotation ta)
-    {
-        using var font = new Font(ta.FontFamily, ta.FontSize,
-            (ta.Bold ? FontStyle.Bold : 0) | (ta.Italic ? FontStyle.Italic : 0));
-        var sz = System.Windows.Forms.TextRenderer.MeasureText(ta.Text, font);
-        int padX = ta.Background ? 16 : 10;
-        int padY = ta.Background ? 12 : 6;
-        return new Rectangle(ta.Pos.X - (padX / 2), ta.Pos.Y - (padY / 2), sz.Width + padX, sz.Height + padY);
-    }
-
-    /// <summary>Hit-tests all annotations in reverse order (top-most first). Returns index or -1.</summary>
-    private int HitTestAnnotation(Point p)
-    {
-        for (int i = _undoStack.Count - 1; i >= 0; i--)
-        {
-            var bounds = GetAnnotationBounds(_undoStack[i]);
-            if (bounds.Contains(p))
-                return i;
-        }
-        return -1;
-    }
-
-    /// <summary>Moves an annotation by a delta. Returns a new annotation with updated position.</summary>
-    private static Annotation MoveAnnotation(Annotation a, int dx, int dy) => a switch
-    {
-        ArrowAnnotation arr => arr with { From = Offset(arr.From, dx, dy), To = Offset(arr.To, dx, dy) },
-        CurvedArrowAnnotation ca => ca with { Points = ca.Points.Select(p => Offset(p, dx, dy)).ToList() },
-        LineAnnotation ln => ln with { From = Offset(ln.From, dx, dy), To = Offset(ln.To, dx, dy) },
-        RulerAnnotation ru => ru with { From = Offset(ru.From, dx, dy), To = Offset(ru.To, dx, dy) },
-        DrawStroke ds => ds with { Points = ds.Points.Select(p => Offset(p, dx, dy)).ToList() },
-        BlurRect br => br with { Rect = OffsetRect(br.Rect, dx, dy) },
-        HighlightAnnotation hl => hl with { Rect = OffsetRect(hl.Rect, dx, dy) },
-        RectShapeAnnotation rs => rs with { Rect = OffsetRect(rs.Rect, dx, dy) },
-        CircleShapeAnnotation cs => cs with { Rect = OffsetRect(cs.Rect, dx, dy) },
-        EraserFill ef => ef with { Rect = OffsetRect(ef.Rect, dx, dy) },
-        StepNumberAnnotation sn => sn with { Pos = Offset(sn.Pos, dx, dy) },
-        EmojiAnnotation em => em with { Pos = Offset(em.Pos, dx, dy) },
-        MagnifierAnnotation mg => mg with { Pos = Offset(mg.Pos, dx, dy) },
-        TextAnnotation ta => ta with { Pos = Offset(ta.Pos, dx, dy) },
-        _ => a
-    };
-
-    private static Point Offset(Point p, int dx, int dy) => new(p.X + dx, p.Y + dy);
-    private static Rectangle OffsetRect(Rectangle r, int dx, int dy) => new(r.X + dx, r.Y + dy, r.Width, r.Height);
-
-    /// <summary>Returns the handle index (0=TL,1=TR,2=BL,3=BR) at point, or -1.</summary>
-    private int GetSelectHandle(Point p)
-    {
-        if (_selectedAnnotationIndex < 0 || _selectedAnnotationIndex >= _undoStack.Count)
-            return -1;
-        var bounds = GetAnnotationBounds(_undoStack[_selectedAnnotationIndex]);
-        var selRect = Rectangle.Inflate(bounds, 4, 4);
-        var corners = new[] {
-            new Point(selRect.X, selRect.Y),
-            new Point(selRect.Right - 1, selRect.Y),
-            new Point(selRect.X, selRect.Bottom - 1),
-            new Point(selRect.Right - 1, selRect.Bottom - 1),
-        };
-        for (int i = 0; i < 4; i++)
-        {
-            var hr = WindowsHandleRenderer.HitRect(corners[i]);
-            if (hr.Contains(p)) return i;
-        }
-        return -1;
-    }
-
-    /// <summary>Scales an annotation by adjusting its bounds from a corner handle drag.</summary>
-    private static Annotation ScaleAnnotation(Annotation a, Rectangle oldBounds, Rectangle newBounds)
-    {
-        if (oldBounds.Width <= 0 || oldBounds.Height <= 0) return a;
-        double sx = (double)newBounds.Width / oldBounds.Width;
-        double sy = (double)newBounds.Height / oldBounds.Height;
-        int ox = newBounds.X - (int)(oldBounds.X * sx);
-        int oy = newBounds.Y - (int)(oldBounds.Y * sy);
-
-        Point ScalePt(Point p) => new((int)(p.X * sx) + ox, (int)(p.Y * sy) + oy);
-        Rectangle ScaleRect(Rectangle r) => new((int)(r.X * sx) + ox, (int)(r.Y * sy) + oy,
-            Math.Max(1, (int)(r.Width * sx)), Math.Max(1, (int)(r.Height * sy)));
-
-        return a switch
-        {
-            ArrowAnnotation arr => arr with { From = ScalePt(arr.From), To = ScalePt(arr.To) },
-            LineAnnotation ln => ln with { From = ScalePt(ln.From), To = ScalePt(ln.To) },
-            RulerAnnotation ru => ru with { From = ScalePt(ru.From), To = ScalePt(ru.To) },
-            BlurRect br => br with { Rect = ScaleRect(br.Rect) },
-            HighlightAnnotation hl => hl with { Rect = ScaleRect(hl.Rect) },
-            RectShapeAnnotation rs => rs with { Rect = ScaleRect(rs.Rect) },
-            CircleShapeAnnotation cs => cs with { Rect = ScaleRect(cs.Rect) },
-            EraserFill ef => ef with { Rect = ScaleRect(ef.Rect) },
-            EmojiAnnotation em => em with { Pos = ScalePt(em.Pos), Size = Math.Max(8f, em.Size * (float)Math.Max(sx, sy)) },
-            TextAnnotation ta => ta with { Pos = ScalePt(ta.Pos), FontSize = Math.Clamp(ta.FontSize * (float)Math.Max(sx, sy), 10f, 120f) },
-            StepNumberAnnotation sn => sn with { Pos = ScalePt(sn.Pos) },
-            DrawStroke ds => ds with { Points = ds.Points.Select(p => ScalePt(p)).ToList() },
-            CurvedArrowAnnotation ca => ca with { Points = ca.Points.Select(p => ScalePt(p)).ToList() },
-            _ => a
-        };
-    }
-
-    private bool RemoveAnnotation(Annotation annotation)
-    {
-        bool removed = _undoStack.Remove(annotation);
-        if (removed)
-        {
-            _redoStack.Clear();
-            MarkCommittedAnnotationsDirty();
-        }
-        return removed;
-    }
-
-    private void CommitSelectTransform()
-    {
-        if (_selectedAnnotationIndex >= 0 &&
-            _selectedAnnotationIndex < _undoStack.Count &&
-            _selectPreviewAnnotation is not null)
-        {
-            _undoStack[_selectedAnnotationIndex] = _selectPreviewAnnotation;
-            _redoStack.Clear();
-            MarkCommittedAnnotationsDirty();
-        }
-
-        _selectPreviewAnnotation = null;
-        if (_renderSkipIndex >= 0)
-        {
-            _renderSkipIndex = -1;
-            MarkCommittedAnnotationsDirty();
-        }
-    }
-
-    private Annotation RemoveLastAnnotation()
-    {
-        var last = _undoStack[^1];
-        _undoStack.RemoveAt(_undoStack.Count - 1);
-        MarkCommittedAnnotationsDirty();
-        return last;
-    }
-
-    private void RestoreAnnotation(Annotation annotation)
-    {
-        _undoStack.Add(annotation);
-        MarkCommittedAnnotationsDirty();
+        RememberState();
+        _drawings.Add(WithToolStyle(annotation));
+        _nextSeed = Random.Shared.Next();
+        _selectedAnnotationIndex = StaysAtHand(annotation) ? _drawings.Count - 1 : -1;
+        _pickedByHand = false;
+        DrawingsChanged();
     }
 
     private bool ShouldCacheCommittedAnnotationsBitmap()
@@ -544,7 +392,7 @@ public sealed partial class RegionOverlayForm
 
     private Bitmap GetCommittedAnnotationsBitmap()
     {
-        if (_undoStack.Count == 0 && _renderSkipIndex < 0)
+        if (_drawings.Count == 0 && _renderSkipIndex < 0)
         {
             DisposeCommittedAnnotationsBitmap();
             _committedAnnotationsDirty = false;

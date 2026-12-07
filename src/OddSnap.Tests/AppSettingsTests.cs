@@ -12,11 +12,15 @@ public class AppSettingsTests
     private const uint ModShift = 0x0004;
 
     [Fact]
-    public void Defaults_MainHotkeyIsAltBacktick()
+    public void SavedShortcutsStayWhenTheDefaultsChange()
     {
-        var s = new AppSettings();
-        Assert.Equal(ModAlt, s.HotkeyModifiers);
-        Assert.Equal(0xC0u, s.HotkeyKey);
+        // What every version so far wrote for someone who never touched their shortcuts.
+        const string saved = """{"HotkeyModifiers":1,"HotkeyKey":192,"OcrHotkeyModifiers":5,"OcrHotkeyKey":192,"PickerHotkeyModifiers":1,"PickerHotkeyKey":67,"GifHotkeyModifiers":0,"GifHotkeyKey":0}""";
+        Assert.True(OddSnap.Services.SettingsService.TryDeserialize(saved, out var s));
+        Assert.Equal((ModAlt, 0xC0u), s.GetToolHotkey("rect"));
+        Assert.Equal((ModAlt | ModShift, 0xC0u), s.GetToolHotkey("ocr"));
+        Assert.Equal((ModAlt, 0x43u), s.GetToolHotkey("picker"));
+        Assert.Equal((0u, 0u), s.GetToolHotkey("_record"));
     }
 
     [Fact]
@@ -35,9 +39,10 @@ public class AppSettingsTests
     }
 
     [Theory]
-    [InlineData("rect", ModAlt, 0xC0u)]
-    [InlineData("ocr", ModAlt | ModShift, 0xC0u)]
-    [InlineData("picker", ModAlt, 0x43u)]
+    [InlineData("rect", ModAlt | ModShift, 'S')]
+    [InlineData("ocr", ModAlt | ModShift, 'T')]
+    [InlineData("picker", ModAlt | ModShift, 'C')]
+    [InlineData("_record", ModAlt | ModShift, 'R')]
     public void GetToolHotkey_NamedTools_ReturnDedicatedProperties(string toolId, uint expectedMod, uint expectedKey)
     {
         var s = new AppSettings();
@@ -47,12 +52,12 @@ public class AppSettingsTests
     [Theory]
     [InlineData("scan")]
     [InlineData("sticker")]
-    [InlineData("upscale")]
     [InlineData("center")]
     [InlineData("_fullscreen")]
     [InlineData("_activeWindow")]
     [InlineData("_scrollCapture")]
-    [InlineData("_record")]
+    [InlineData("_pinLast")]
+    [InlineData("_copyOnly")]
     [InlineData("_lastRegion")]
     public void GetToolHotkey_OptionalTools_DisabledByDefault(string toolId)
     {
@@ -68,6 +73,23 @@ public class AppSettingsTests
     public void GetToolHotkey_AnnotationTools_HaveBareKeyDefaults(string toolId, uint expectedKey)
     {
         Assert.Equal((0u, expectedKey), new AppSettings().GetToolHotkey(toolId));
+    }
+
+    [Fact]
+    public void ImportLegacyUpscaleSettings_RemovesRetiredToolFromToolbar()
+    {
+        const string json = """
+            {
+                "UpscaleHotkeyKey": 65,
+                "UpscaleUploadSettings": { "DeepAiApiKey": "legacy-key" },
+                "ToolbarPinnedToolIds": ["rect", "upscale", "sticker"],
+                "ToolbarToolOrderIds": ["rect", "upscale", "sticker"]
+            }
+            """;
+
+        Assert.True(OddSnap.Services.SettingsService.TryDeserialize(json, out var settings));
+        Assert.Equal(new[] { "rect", "sticker" }, settings.ToolbarPinnedToolIds);
+        Assert.DoesNotContain("upscale", settings.ToolbarToolOrderIds!);
     }
 
     [Fact]
@@ -166,8 +188,8 @@ public class AppSettingsTests
     [Fact]
     public void FindAnnotationToolId_CaptureToolHotkeysAreIgnored()
     {
-        // "rect" (Group 0) defaults to Alt+backtick; only Group 1 tools should match
-        Assert.Null(new AppSettings().FindAnnotationToolId(ModAlt, 0xC0));
+        // "rect" (Group 0) defaults to Alt+Shift+S; only Group 1 tools should match
+        Assert.Null(new AppSettings().FindAnnotationToolId(ModAlt | ModShift, 'S'));
     }
 
     // ── ToolDef catalog invariants ──────────────────────────────────
@@ -199,24 +221,20 @@ public class AppSettingsTests
     }
 
     [Fact]
-    public void AllToolbarItems_OrderIsCaptureThenActionsThenAnnotation()
+    public void AllToolbarItems_KeepsSimilarToolsTogether()
     {
         var items = ToolDef.AllToolbarItems();
-        var groups = items.Select(t => t.Group).ToList();
-        // groups appear as a run of 0s, then 2s, then 1s
-        var expected = ToolDef.AllTools.Where(t => t.Group == 0).Select(t => t.Group)
-            .Concat(ToolDef.ToolbarActions.Select(t => t.Group))
-            .Concat(ToolDef.AllTools.Where(t => t.Group == 1).Select(t => t.Group))
-            .ToList();
-        Assert.Equal(expected, groups);
+        var sections = items.Select(t => t.Section).ToList();
+        Assert.Equal(sections.Distinct().Count(), sections.Zip(sections.Skip(1)).Count(pair => pair.First != pair.Second) + 1);
         Assert.Equal(items.Length, items.Select(t => t.Id).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        Assert.Equal(ToolDef.AllTools.Length + ToolDef.ToolbarActions.Length, items.Length);
     }
 
     [Fact]
-    public void DefaultPinnedToolbarIds_AreExactlyCaptureTools()
+    public void DefaultPinnedToolbarIds_ExistAndFollowTheOrder()
     {
-        var expected = ToolDef.AllTools.Where(t => t.Group == 0).Select(t => t.Id).ToList();
-        Assert.Equal(expected, ToolDef.DefaultPinnedToolbarIds());
+        var pinned = ToolDef.DefaultPinnedToolbarIds();
+        Assert.Equal(pinned, ToolDef.DefaultToolbarOrderIds().Where(pinned.Contains));
     }
 
     [Fact]

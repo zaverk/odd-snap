@@ -38,7 +38,7 @@ public sealed partial class RegionOverlayForm
     [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public CaptureFinishIntent FinishIntent { get; private set; } = CaptureFinishIntent.Default;
 
-    private int ConfirmButtonIndex => _regionEditing ? BtnCount - 3 : -1;
+    private int ConfirmButtonIndex => _regionEditing ? BtnCount - EndButtonCount - 1 : -1;
 
     private static int RegionHandleTolerance => Math.Max(4, UiChrome.ScaleInt(WindowsHandleRenderer.HitSize) / 2);
 
@@ -139,7 +139,6 @@ public sealed partial class RegionOverlayForm
             CaptureMode.Ocr => OcrRegionSelected,
             CaptureMode.Scan => ScanRegionSelected,
             CaptureMode.Sticker => StickerRegionSelected,
-            CaptureMode.Upscale => UpscaleRegionSelected,
             _ => null
         };
         if (handler is null)

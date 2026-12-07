@@ -1,58 +1,42 @@
 import { useEffect, useState } from "react";
 import { useReleases } from "../hooks/useReleases";
+import Comparison from "../components/Comparison";
+import FeatureSlides from "../components/FeatureSlides";
 import HeroCapture from "../components/HeroCapture";
+import HeroLogo from "../components/HeroLogo";
+import { GitHubIcon, Pixels, WindowsIcon } from "../components/PixelIcons";
 
-const features = [
-  "region capture",
-  "scrolling capture",
-  "active window capture",
-  "delay timer",
-  "annotation tools",
-  "step numbers",
-  "emoji & ruler",
-  "blur & highlight",
-  "magnifier",
-  "installed windows ocr languages",
-  "argos offline translate",
-  "qr/barcode scanner",
-  "tray menu",
-  "global hotkeys",
-  "multi-monitor",
-  "png, jpeg, bmp",
-  "15/24/30/60 fps recording",
-  "mic + desktop audio",
-  "start with windows",
-  "auto-updates",
-  "gpl-3.0 licensed",
+const arrow = [
+  "...xxxx",
+  "..x....",
+  ".x.....",
+  ".x.....",
+  "xxx....",
+  ".x.....",
 ];
 
-const showcase = [
-  { title: "annotate", desc: "arrows, text, shapes, blur, highlights, freehand, step numbers, emoji, and ruler with undo/redo.", img: "promo.png", w: 1920, h: 1080 },
-  { title: "ocr & translate", desc: "extract text using the ocr languages installed in windows. translate locally with argos or online with google.", img: "ocr-screenshot.webp", w: 691, h: 480 },
-  { title: "ai redirects", desc: "open chatgpt, claude, gemini, or google lens right after capture. image stays pinned and ready to drop in.", img: "ai-redirects.webp", w: 930, h: 265 },
-  { title: "upscale", desc: "upscale any capture locally with swinir x4 or real-esrgan x4plus. compare before and after side by side.", img: "upscale.webp", w: 1177, h: 747 },
-  { title: "stickers", desc: "remove backgrounds locally with 5 ai models. add stroke and shadow finishing, save as transparent png.", img: "sticker-showcase.webp", w: 1248, h: 506 },
-  { title: "record", desc: "save as gif, mp4, webm, or mkv. microphone and desktop audio at 15/24/30/60 fps.", img: "recording.webp", w: 672, h: 474 },
-  { title: "search", desc: "find past screenshots by filename, ocr text, or ai-powered semantic similarity.", img: "search-screenshot.webp", w: 576, h: 555 },
-  { title: "color picker", desc: "pick any color on screen with a magnified preview. hex and rgb to clipboard.", img: "color-picker.webp", w: 589, h: 312 },
-  { title: "uploads", desc: "21 destinations: imgur, s3/r2/b2, dropbox, github, onedrive, immich, webdav, and more.", img: "uploads.webp", w: 829, h: 628 },
+const facts = [
+  ["free", "no ads, no paid version, and the source code is public."],
+  ["modern windows 11 design", "it fits right in: dark and light, your accent color, and contrast themes."],
+  ["stays on your pc", "your captures go nowhere unless you upload or send them."],
+  ["no account", "install it and press a shortcut. nothing to sign up for."],
+  ["40 languages", "it follows the language of your windows."],
+  ["portable too", "run it from a folder, without installing."],
 ];
 
 const faq = [
-  { q: "what is oddsnap?", a: "oddsnap is a free, open-source screenshot and screen recording tool for windows. it replaces tools like sharex with a clean, modern interface." },
-  { q: "is oddsnap free?", a: "yes, completely free and open source under the gpl-3.0 license. no ads, no tracking, no premium tiers." },
-  { q: "does oddsnap work offline?", a: "core capture, annotation, windows ocr, color picking, and gif recording work offline. video recording needs ffmpeg installed locally. uploads, cloud processing, google translate, ai redirects, updates, and optional model installation use the internet." },
-  { q: "what windows versions are supported?", a: "windows 10 (version 1903+) and windows 11. both x64 and arm64 are supported." },
-  { q: "how does ocr work?", a: "oddsnap uses the windows built-in ocr engine. no downloads or setup needed. it supports all languages installed in your windows language settings." },
-  { q: "can i upload screenshots automatically?", a: "yes. oddsnap supports auto-upload to 21 destinations: imgur, imgbb, catbox, litterbox, gyazo, file.io, uguu, tmpfiles, gofile, imgpile, dropbox, google drive, onedrive, azure blob, github, immich, ftp, sftp, webdav, s3-compatible storage (aws, cloudflare r2, backblaze b2), and custom http endpoints." },
+  { q: "what windows versions are supported?", a: "windows 10 (version 2004 or newer) and windows 11, on x64, arm64, and x86." },
+  { q: "does oddsnap work offline?", a: "core capture, annotation, windows ocr, color picking, and gif recording work offline. video recording needs ffmpeg, which oddsnap can install for you. uploads, cloud processing, google translate, opening ai tools, updates, and optional model installation use the internet." },
+  { q: "can i change the shortcuts?", a: "yes. every tool can have its own, in settings under tools." },
   { q: "where are screenshots saved?", a: "by default in your pictures/oddsnap folder. you can change this in settings along with the file format and naming pattern." },
-  { q: "what recording formats are supported?", a: "gif, mp4, webm, and mkv. you can record with microphone audio, desktop audio, or both. frame rate and quality are configurable." },
-  { q: "what translation services are supported?", a: "oddsnap supports argos translate and an open-source local model after their optional runtimes are installed, plus google translate for online translation. available language pairs depend on the selected provider and installed models." },
-  { q: "how is oddsnap different from sharex?", a: "oddsnap has a modern, clean interface with built-in sticker creation, ai redirects, image upscaling, and semantic image search. it focuses on being simple to use while still being powerful." },
-  { q: "can i customize hotkeys?", a: "yes. capture and utility actions have configurable global hotkeys. you can set hotkeys for screenshots, ocr, the color picker, recording, stickers, and more in settings." },
-  { q: "does oddsnap have a portable version?", a: "yes. the downloads page includes both a windows installer (recommended) and a portable zip." },
-  { q: "how do i update oddsnap?", a: "installed builds can update through the app. you can also download the latest installer or portable build directly from the downloads page." },
-  { q: "does oddsnap support multiple monitors?", a: "yes. screenshot selection can span the Windows virtual desktop or be limited to the current monitor, and recording and color-picking tools use monitor-aware coordinates." },
+  { q: "how does hiding private info work?", a: "turn it on in capture settings and type the words to hide, separated by commas. use * for any characters, like *@gmail.com. it can also find email addresses, phone, card and bank numbers, passwords, and keys by itself, but not names or street addresses. oddsnap reads each screenshot on your pc and paints over every match before it is copied, saved, or uploaded. very small text can be missed, so check before you share. it works on screenshots, not on recordings." },
+  { q: "how does ocr work?", a: "oddsnap uses the windows built-in ocr engine. no downloads or setup needed. it supports all languages installed in your windows language settings." },
+  { q: "what translation services are supported?", a: "two that run on your pc, which oddsnap downloads when you ask for them (argos translate and an open-source model), and google translate online." },
+  { q: "what recording formats are supported?", a: "gif, mp4, webm, and mkv. you can record with microphone audio, desktop audio, and your webcam, and pause at any time. when you are done you can cut parts out, change the speed, and add captions. frame rate and quality are configurable." },
+  { q: "can i upload screenshots automatically?", a: "yes. oddsnap supports auto-upload to 21 destinations: imgur, imgbb, catbox, litterbox, gyazo, file.io, uguu, tmpfiles, gofile, imgpile, dropbox, google drive, onedrive, azure blob, github, immich, ftp, sftp, webdav, s3-compatible storage (aws, cloudflare r2, backblaze b2), and custom http endpoints." },
+  { q: "does oddsnap support multiple monitors?", a: "yes. drag across all of them at once, or keep the selection on the monitor you are on." },
+  { q: "how do i update oddsnap?", a: "the installed version tells you when there is an update and installs it for you. for the portable one, download the new zip." },
+  { q: "how is oddsnap different from sharex?", a: "sharex does more overall and is great for power users. oddsnap is for people who want something simpler that looks at home on windows 11. it also blacks out the words you choose by itself, and finds old screenshots by the text inside them." },
 ];
 
 function detectArch(): "arm64" | "x64" {
@@ -68,20 +52,23 @@ function pickInstaller(release: { assets: { name: string; browser_download_url: 
   return (match ?? installer ?? exes[0])?.browser_download_url ?? null;
 }
 
-function WindowsIcon({ size = 14 }: { size?: number }) {
+function GetButtons({ href }: { href: string }) {
   return (
-    <svg viewBox="0 0 88 88" width={size} height={size} fill="currentColor" aria-hidden="true">
-      <path d="m0 12.402 35.687-4.86.016 34.423-35.67.203zm35.67 33.529.028 34.453L.028 75.48.026 45.7zm4.326-39.025L87.314 0v41.527l-47.318.376zm47.329 39.349-.011 41.34-47.318-6.678-.066-34.739z" />
-    </svg>
+    <div className="mt-6 flex flex-wrap items-center justify-center gap-4 text-[#0D0D0D]">
+      <a href={href} className="pixel-btn bg-white">
+        <WindowsIcon />
+        download
+      </a>
+      <a href="https://github.com/jasperdevs/odd-snap" target="_blank" rel="noopener noreferrer" className="pixel-btn bg-white">
+        <GitHubIcon />
+        github
+      </a>
+    </div>
   );
 }
 
-// The four features that get a screenshot; the rest are listed in one line.
-const highlights = ["annotate", "ocr & translate", "stickers", "record", "search"];
-
 export default function Home() {
   const base = import.meta.env.BASE_URL;
-  const assetBase = base + "assets/site/";
   const { releases } = useReleases();
   const [downloadUrl, setDownloadUrl] = useState<string | null>(null);
 
@@ -90,91 +77,74 @@ export default function Home() {
     setDownloadUrl(pickInstaller(releases[0], detectArch()));
   }, [releases]);
 
-  const shown = showcase.filter((s) => highlights.includes(s.title));
-  const others = showcase.filter((s) => s.title !== "annotate" && !highlights.includes(s.title));
-
   return (
     <div>
-      <section className="relative left-1/2 w-screen -translate-x-1/2">
+      <section className="relative left-1/2 w-screen -translate-x-1/2" data-sky>
         <HeroCapture>
-          <div className="absolute inset-x-0 top-[150px] flex flex-col items-center text-center">
-            <h1 className="w-[820px]">
-              <img
-                src={assetBase + "oddsnap.png"}
-                alt="OddSnap"
-                width={1250}
-                height={232}
-                className="w-full"
-                style={{ filter: "brightness(0) invert(1) drop-shadow(6px 6px 0 #081536)" }}
-              />
-            </h1>
-            <p className="font-pixel mt-[34px] text-[44px] text-white [text-shadow:4px_4px_0_#081536]">
-              a free screenshot tool for windows
-            </p>
-            <a
-              href={downloadUrl ?? base + "#/downloads"}
-              className="pixel-btn mt-[36px] h-[84px] gap-[16px] bg-white px-[40px] text-[34px] text-[#0D0D0D] [border-width:4px] [box-shadow:8px_8px_0_#081536]"
-            >
-              <WindowsIcon size={30} />
-              download
-            </a>
-            <p className="mt-[28px] text-[26px] text-white [text-shadow:3px_3px_0_#081536]">
-              or <code className="select-all normal-case">winget install JasperDevs.OddSnap</code>
+          <div className="flex flex-col items-center px-6 pb-8 pt-10 text-center text-white">
+            <HeroLogo />
+            <p className="font-pixel mt-4 text-[18px] [text-shadow:2px_2px_0_#081536] sm:text-[24px]">a free screenshot tool for windows</p>
+            <GetButtons href={downloadUrl ?? base + "#/downloads"} />
+            <p className="mt-6 bg-[#081536] px-3 py-1.5 text-[14px]">
+              or{" "}
+              <code className="ml-1 select-all">winget install JasperDevs.OddSnap</code>
             </p>
           </div>
         </HeroCapture>
       </section>
 
-      <div className="mx-auto max-w-[960px] pt-6">
+      <section className="pb-14 pt-20">
+        <h2 className="section-title relative">
+          {/* Corrected with a red pen, like you would in the app. */}
+          <span className="almost">
+            <Pixels rows={arrow} size={28} />
+            <span>*almost*</span>
+          </span>{" "}
+          everything it does
+        </h2>
+        <FeatureSlides />
+      </section>
 
-        {shown.map((s, i) => (
-          <section key={s.title} className={`grid items-center gap-8 py-12 md:grid-cols-2 md:gap-14 ${i ? "border-t-2 border-[#0D0D0D]" : ""}`}>
-            <div className={i % 2 ? "md:order-2" : ""}>
-              <h2 className="font-pixel text-[30px] leading-tight">{s.title}</h2>
-              <p className="mt-3 max-w-[26rem] text-[16px] leading-relaxed text-[#0D0D0D]/70">{s.desc}</p>
+      <section className="border-t-2 border-[#0D0D0D] py-14">
+        <h2 className="section-title">good to know</h2>
+        <dl className="mt-6 grid gap-x-10 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
+          {facts.map(([title, text]) => (
+            <div key={title}>
+              <dt className="font-pixel text-[20px]">{title}</dt>
+              <dd className="mt-1 text-[16px] leading-relaxed text-[#0D0D0D]/75">{text}</dd>
             </div>
-            <img
-              src={assetBase + s.img}
-              alt=""
-              width={s.w}
-              height={s.h}
-              loading="lazy"
-              decoding="async"
-              className="w-full border-2 border-[#0D0D0D]"
-            />
-          </section>
-        ))}
+          ))}
+        </dl>
+      </section>
 
-        <section className="border-t-2 border-[#0D0D0D] py-12">
-          <h2 className="font-pixel text-[30px] leading-tight">and also</h2>
-          <p className="mt-3 max-w-[44rem] text-[16px] leading-relaxed text-[#0D0D0D]/70">
-            {others.map((o) => o.title).join(", ")}, {features.join(", ")}.
-          </p>
-        </section>
+      <section className="border-t-2 border-[#0D0D0D] py-14">
+        <h2 className="section-title">how it compares*</h2>
+        <Comparison />
+        <p className="mt-6 text-[15px] leading-relaxed text-[#0D0D0D]/70">
+          * things may have changed since we last checked, in december 2026.
+        </p>
+      </section>
 
-        <section className="border-t-2 border-[#0D0D0D] py-12">
-          <h2 className="font-pixel text-[30px] leading-tight">privacy</h2>
-          <p className="mt-3 max-w-[44rem] text-[16px] leading-relaxed text-[#0D0D0D]/70">
-            no account and no telemetry. capture and local processing run on your machine. nothing leaves your computer unless you choose an upload, cloud processing, or a third-party redirect.
-          </p>
-        </section>
+      <section className="border-t-2 border-[#0D0D0D] py-14">
+        <h2 className="section-title">questions</h2>
+        <div className="mt-4">
+          {faq.map((item) => (
+            <details key={item.q} className="group border-b border-[#0D0D0D]/20 py-3">
+              <summary className="flex list-none items-center justify-between gap-4 text-[16px] [&::-webkit-details-marker]:hidden">
+                {item.q}
+                <span className="font-pixel text-[20px] leading-none group-open:hidden" aria-hidden="true">+</span>
+                <span className="font-pixel hidden text-[20px] leading-none group-open:inline" aria-hidden="true">-</span>
+              </summary>
+              <p className="mt-2 max-w-[44rem] text-[15px] leading-relaxed text-[#0D0D0D]/70">{item.a}</p>
+            </details>
+          ))}
+        </div>
+      </section>
 
-        <section className="border-t-2 border-[#0D0D0D] py-12">
-          <h2 className="font-pixel text-[30px] leading-tight">questions</h2>
-          <div className="mt-4">
-            {faq.map((item) => (
-              <details key={item.q} className="group border-b border-[#0D0D0D]/20 py-3">
-                <summary className="flex list-none items-center justify-between gap-4 text-[16px] [&::-webkit-details-marker]:hidden">
-                  {item.q}
-                  <span className="font-pixel text-[20px] leading-none group-open:hidden" aria-hidden="true">+</span>
-                  <span className="font-pixel hidden text-[20px] leading-none group-open:inline" aria-hidden="true">-</span>
-                </summary>
-                <p className="mt-2 max-w-[44rem] text-[15px] leading-relaxed text-[#0D0D0D]/70">{item.a}</p>
-              </details>
-            ))}
-          </div>
-        </section>
-      </div>
+      <section className="border-t-2 border-[#0D0D0D] pt-14 text-center">
+        <h2 className="section-title">take your first screenshot</h2>
+        <GetButtons href={downloadUrl ?? base + "#/downloads"} />
+      </section>
     </div>
   );
 }

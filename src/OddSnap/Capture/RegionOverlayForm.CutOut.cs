@@ -7,19 +7,13 @@ namespace OddSnap.Capture;
 
 /// <summary>
 /// Cut out tool: drag across the image to remove a horizontal band (drag up/down) or a
-/// vertical band (drag sideways). The parts on either side close the gap. Annotations made so
-/// far are baked in first; Ctrl+Z undoes later annotations and then the cut itself.
+/// vertical band (drag sideways). The parts on either side close the gap, and drawings move along.
 /// </summary>
 public sealed partial class RegionOverlayForm
 {
     private static readonly Color CutPreviewFill = Color.FromArgb(90, 232, 17, 35);
     private static readonly Color CutPreviewEdge = Color.FromArgb(230, 232, 17, 35);
-    private static readonly Color EditorCanvasBackground = Color.FromArgb(32, 32, 32);
 
-    private sealed record CutOutState(Bitmap Screenshot, Annotation[] Annotations, Rectangle EditorBounds, int NextStepNumber);
-
-    private readonly Stack<CutOutState> _cutOutHistory = new();
-    private readonly List<Bitmap> _cutOutBitmaps = new();
     private bool _isCuttingOut;
     private Point _cutOutStart;
 
@@ -102,15 +96,21 @@ public sealed partial class RegionOverlayForm
 
     private void ApplyCutOut(Rectangle band, bool horizontal)
     {
+        if (IsEditor)
+        {
+            CutOutOfEditor(band, horizontal);
+            return;
+        }
+
         var area = CutOutArea;
-        using var baked = RenderAnnotatedBitmap();
+        var picture = _screenshot;
         var next = new Bitmap(_bmpW, _bmpH, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(next))
         {
             g.CompositingMode = CompositingMode.SourceCopy;
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = PixelOffsetMode.Half;
-            g.DrawImageUnscaled(baked, 0, 0);
+            g.DrawImageUnscaled(picture, 0, 0);
 
             Rectangle source, freed;
             Point target;
@@ -128,54 +128,30 @@ public sealed partial class RegionOverlayForm
             }
 
             if (source.Width > 0 && source.Height > 0)
-                g.DrawImage(baked, new Rectangle(target, source.Size), source, GraphicsUnit.Pixel);
-            using var background = new SolidBrush(EditorBounds.IsEmpty ? Color.Black : EditorCanvasBackground);
-            g.FillRectangle(background, freed);
+                g.DrawImage(picture, new Rectangle(target, source.Size), source, GraphicsUnit.Pixel);
+            g.FillRectangle(Brushes.Black, freed);
         }
 
-        _cutOutHistory.Push(new CutOutState(_screenshot, _undoStack.ToArray(), EditorBounds, _nextStepNumber));
-        _cutOutBitmaps.Add(next);
-        _screenshot = next;
-        _undoStack.Clear();
-        _redoStack.Clear();
-        _selectedAnnotationIndex = -1;
-        if (!EditorBounds.IsEmpty)
-        {
-            EditorBounds = horizontal
-                ? EditorBounds with { Height = EditorBounds.Height - band.Height }
-                : EditorBounds with { Width = EditorBounds.Width - band.Width };
-        }
-        DisposeCommittedAnnotationsBitmap();
-        MarkCommittedAnnotationsDirty();
+        var moved = DrawingsWithout(band, horizontal)
+            .Select(drawing => DrawingTransform.Apply(drawing, p => CloseGap(p, band, horizontal), 1f, GetAnnotationBounds))
+            .OfType<Annotation>()
+            .ToArray();
+        RememberState();
+        _drawings.Clear();
+        _drawings.AddRange(moved);
+        ReplaceScreenshot(next);
     }
 
-    /// <summary>Undoes the last cut once there are no later annotations left to undo.</summary>
-    private bool TryUndoCutOut()
-    {
-        if (_undoStack.Count > 0 || _cutOutHistory.Count == 0)
-            return false;
+    /// <summary>The drawings that are left once a band is gone, not yet moved.</summary>
+    private IEnumerable<Annotation> DrawingsWithout(Rectangle band, bool horizontal) => _drawings
+        .Where(drawing => GetAnnotationBounds(drawing) is var bounds && !(horizontal
+            ? bounds.Top >= band.Top && bounds.Bottom <= band.Bottom
+            : bounds.Left >= band.Left && bounds.Right <= band.Right))
+        .Select(drawing => drawing is MagnifierAnnotation magnifier && magnifier.SrcRect.IntersectsWith(band) ? Freeze(magnifier) : drawing)
+        .ToArray();
 
-        var state = _cutOutHistory.Pop();
-        var current = _screenshot;
-        _screenshot = state.Screenshot;
-        _undoStack.AddRange(state.Annotations);
-        _redoStack.Clear();
-        _nextStepNumber = state.NextStepNumber;
-        EditorBounds = state.EditorBounds;
-        _selectedAnnotationIndex = -1;
-        if (_cutOutBitmaps.Remove(current))
-            current.Dispose();
-        DisposeCommittedAnnotationsBitmap();
-        MarkCommittedAnnotationsDirty();
-        Invalidate();
-        return true;
-    }
-
-    private void DisposeCutOutBitmaps()
-    {
-        foreach (var bitmap in _cutOutBitmaps)
-            bitmap.Dispose();
-        _cutOutBitmaps.Clear();
-        _cutOutHistory.Clear();
-    }
+    /// <summary>Where a point goes when a band is removed: points in it end up on the seam.</summary>
+    internal static PointF CloseGap(PointF p, RectangleF band, bool horizontal) => horizontal
+        ? new PointF(p.X, p.Y <= band.Top ? p.Y : Math.Max(band.Top, p.Y - band.Height))
+        : new PointF(p.X <= band.Left ? p.X : Math.Max(band.Left, p.X - band.Width), p.Y);
 }

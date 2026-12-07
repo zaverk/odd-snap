@@ -1,5 +1,6 @@
 using System.Drawing;
 using System.Windows.Forms;
+using OddSnap.Helpers;
 using OddSnap.Models;
 
 namespace OddSnap.Capture;
@@ -213,7 +214,12 @@ public sealed partial class RegionOverlayForm
         _fontPickerOpen = false;
         HideFontSearchBox();
         _emojiHovered = -1;
+        bool goesOn = m == CaptureMode.Select && SelectedDrawing is not null;
+        if (m != _mode && !goesOn)
+            Deselect();
         _mode = m;
+        if (goesOn)
+            Pick(_selectedAnnotationIndex);
         _activeToolId = toolId ?? _visibleTools.FirstOrDefault(t => t.Mode == m)?.Id;
         _hasDragged = false;
         if (!keepRegion)
@@ -257,9 +263,9 @@ public sealed partial class RegionOverlayForm
             _selectedEmoji = null;
             _emojiSearch = "";
             _emojiScrollOffset = 0;
-            int cols = EmojiPickerColumns, emojiSize = EmojiPickerIconSize, pad = EmojiPickerPadding, visibleRows = EmojiPickerVisibleRows;
+            int emojiSize = EmojiPickerIconSize, pad = EmojiPickerPadding, visibleRows = EmojiPickerVisibleRows;
             int searchBarH = EmojiPickerSearchBarHeight;
-            int pw = cols * (emojiSize + pad) + pad;
+            int pw = EmojiPickerWidth;
             int ph = searchBarH + pad + visibleRows * (emojiSize + pad) + pad;
             _emojiPickerRect = PositionPopupFromAnchor(_toolbarRect, pw, ph);
             ShowEmojiSearchBox();
@@ -326,6 +332,12 @@ public sealed partial class RegionOverlayForm
         return NormRect(_shapeStart, new Point(x2, y2));
     }
 
+    internal static Rectangle GetMagnifierSource(Point cursor)
+    {
+        const int size = 41;
+        return new Rectangle(cursor.X - size / 2, cursor.Y - size / 2, size, size);
+    }
+
     private Rectangle GetMagnifierPreviewRect(Point cursor)
     {
         if (cursor == Point.Empty)
@@ -333,7 +345,7 @@ public sealed partial class RegionOverlayForm
         // The magnifier itself plus the frame around the area it enlarges.
         var source = GetMagnifierSourceRect(cursor);
         return Rectangle.Union(
-            GetMagnifierPaintBounds(cursor, source, ClientSize),
+            Rectangle.Inflate(GetMagnifierGlass(CreateMagnifier(cursor)), 6, 6),
             Rectangle.Inflate(source, 4, 4));
     }
 
@@ -408,38 +420,31 @@ public sealed partial class RegionOverlayForm
 
     private Rectangle GetEmojiPickerBounds()
     {
-        int cols = EmojiPickerColumns, emojiSize = EmojiPickerIconSize, pad = EmojiPickerPadding;
+        int emojiSize = EmojiPickerIconSize, pad = EmojiPickerPadding;
         int searchBarH = EmojiPickerSearchBarHeight;
         int visibleRows = EmojiPickerVisibleRows;
-        int pw = cols * (emojiSize + pad) + pad;
+        int pw = EmojiPickerWidth;
         int ph = searchBarH + pad + visibleRows * (emojiSize + pad) + pad;
         return PositionPopupFromAnchor(_toolbarRect, pw, ph);
     }
 
     // One source of truth for the font list's size and position: paint, hit-testing and
     // repaint bounds all use it, so nothing is drawn outside the tracked area.
-    private const int FontPickerPad = 8;
-    private const int FontPickerItemHeight = 32;
-    private const int FontPickerSearchHeight = 32;
+    private static int FontPickerPad => UiChrome.ScaleInt(8);
+    private static int FontPickerItemHeight => UiChrome.ScaleInt(32);
+    private static int FontPickerSearchHeight => UiChrome.ScaleInt(32);
     private const int FontPickerVisibleCount = 8;
-    private const int FontPickerWidth = 260;
+    private static int FontPickerWidth => UiChrome.ScaleInt(260);
 
     private Rectangle GetFontPickerBounds()
     {
         int pw = FontPickerWidth;
         int ph = FontPickerPad + FontPickerSearchHeight + FontPickerPad + FontPickerVisibleCount * FontPickerItemHeight + FontPickerPad;
-        var client = new Rectangle(0, 0, ClientSize.Width, ClientSize.Height);
 
         // While typing, drop down from the text toolbar's font button, like a combo box.
         if (_isTyping && _textFontBtnRect.Width > 0)
         {
-            var anchor = Rectangle.Round(_textFontBtnRect);
-            int gap = 6;
-            int x = Math.Clamp(anchor.X, client.Left + 4, Math.Max(client.Left + 4, client.Right - pw - 4));
-            int y = anchor.Bottom + gap;
-            if (y + ph > client.Bottom - 4)
-                y = Math.Max(client.Top + 4, anchor.Y - ph - gap);
-            return new Rectangle(x, y, pw, ph);
+            return PositionPopupFromTextToolbar(_textFontBtnRect, new Size(pw, ph));
         }
 
         return PositionPopupFromAnchor(_toolbarRect, pw, ph);

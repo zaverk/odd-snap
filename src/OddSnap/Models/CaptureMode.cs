@@ -8,7 +8,6 @@ public enum CaptureMode
     Ocr = 3,
     Scan = 4,
     Sticker = 5,
-    Upscale = 6,
 
     Select = 7,
     Ruler = 8,
@@ -26,5 +25,7 @@ public enum CaptureMode
     Emoji = 20,
     Line = 21,
     Center = 22,
-    CutOut = 23
+    CutOut = 23,
+    Blackout = 24,
+    Spotlight = 25
 }

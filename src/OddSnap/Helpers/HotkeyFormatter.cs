@@ -6,7 +6,7 @@ public static class HotkeyFormatter
 {
     public static string Format(uint mod, uint key)
     {
-        if (key == 0) return "Not set";
+        if (key == 0) return Services.LocalizationService.Translate("Not set");
         var parts = new List<string>();
         if ((mod & Native.User32.MOD_WIN) != 0) parts.Add("Win");
         if ((mod & Native.User32.MOD_CONTROL) != 0) parts.Add("Ctrl");
@@ -36,6 +36,12 @@ public static class HotkeyFormatter
             Key.OemSemicolon => ";",
             Key.OemQuotes => "'",
             Key.OemQuestion => "/",
+            Key.Return => "Enter",
+            Key.Back => "Backspace",
+            Key.Escape => "Esc",
+            Key.Prior => "Page Up",
+            Key.Next => "Page Down",
+            Key.Scroll => "Scroll Lock",
             _ when key == Native.User32.VK_SNAPSHOT => "PrintScreen",
             _ => k.ToString(),
         };
@@ -73,7 +79,9 @@ public static class HotkeyFormatter
         modifiers == 0 && key is >= 0x70 and <= 0x87; // F1-F24
 
     public static bool IsUnsafeModifierlessGlobalHotkey(uint modifiers, uint key) =>
-        key != 0 && modifiers == 0 && key != Native.User32.VK_SNAPSHOT && !IsModifierlessFunctionKey(modifiers, key);
+        key != 0 && modifiers == 0 &&
+        key is not (Native.User32.VK_SNAPSHOT or Native.User32.VK_SCROLL or Native.User32.VK_PAUSE) &&
+        !IsModifierlessFunctionKey(modifiers, key);
 
     public static uint GetActiveModifiers(ModifierKeys modifiers, Func<int, short>? getKeyState = null)
     {

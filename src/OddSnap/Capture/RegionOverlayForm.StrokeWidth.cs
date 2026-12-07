@@ -144,7 +144,7 @@ public sealed partial class RegionOverlayForm
         return Rectangle.Inflate(Rectangle.Union(ringRect, labelRect), 4, 4);
     }
 
-    private static string GetStrokeWidthLabel(float width) => $"{width:0} px";
+    private static string GetStrokeWidthLabel(float width) => $"{width:0.#} px";
 
     private void PaintStrokeWidthIndicator(Graphics g)
     {
@@ -220,7 +220,7 @@ public sealed partial class RegionOverlayForm
         };
 
     private static int GetArrowPaintPad(float width)
-        => (int)Math.Ceiling(SketchRenderer.GetArrowheadSize(10_000f, width) * 0.5f + width) + 4;
+        => (int)Math.Ceiling(width * 4f) + 12; // arrowhead grows with the line
 
     private static int GetStrokePaintPad(float width) => (int)Math.Ceiling(width) + 6;
 }

@@ -19,7 +19,7 @@ public sealed partial class RegionOverlayForm
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.CompositingMode = CompositingMode.SourceOver;
-        g.CompositingQuality = CompositingQuality.HighQuality;
+        g.CompositingQuality = CompositingQuality.Default; // gamma-corrected blending thins dark text
         g.InterpolationMode = InterpolationMode.HighQualityBicubic;
         g.PixelOffsetMode = PixelOffsetMode.HighQuality;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
@@ -27,6 +27,9 @@ public sealed partial class RegionOverlayForm
 
     protected override void OnPaint(PaintEventArgs e)
     {
+        if (_released)
+            return;
+
         var paintStarted = PerformanceTrace.Timestamp();
         var g = e.Graphics;
         g.InterpolationMode = InterpolationMode.NearestNeighbor;
@@ -39,7 +42,11 @@ public sealed partial class RegionOverlayForm
         // directly into the clipped paint region.
         var clip = e.ClipRectangle;
         g.CompositingMode = CompositingMode.SourceCopy;
-        if (ShouldCacheCommittedAnnotationsBitmap())
+        if (IsEditorZoomed)
+        {
+            PaintZoomedEditor(g);
+        }
+        else if (ShouldCacheCommittedAnnotationsBitmap())
         {
             // Plain GDI copy: several times cheaper than DrawImage on every hover frame.
             _backgroundBlit.Blit(g, GetCommittedAnnotationsBitmap(), clip);
@@ -49,7 +56,7 @@ public sealed partial class RegionOverlayForm
             DisposeCommittedAnnotationsBitmap();
             _backgroundBlit.Dispose();
             g.DrawImage(_screenshot, clip, clip, GraphicsUnit.Pixel);
-            if (_undoStack.Count > 0 || _renderSkipIndex >= 0)
+            if (_drawings.Count > 0 || _renderSkipIndex >= 0)
             {
                 g.CompositingMode = CompositingMode.SourceOver;
                 g.SmoothingMode = SmoothingMode.AntiAlias;
@@ -57,10 +64,12 @@ public sealed partial class RegionOverlayForm
             }
         }
         g.CompositingMode = CompositingMode.SourceOver;
+        if (IsEditor)
+            PaintAroundEditorImage(g);
 
         bool isOcr = _mode == CaptureMode.Ocr;
         bool isScan = _mode == CaptureMode.Scan;
-        bool isSelectionMode = _mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker or CaptureMode.Upscale;
+        bool isSelectionMode = _mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker;
 
         g.SmoothingMode = SmoothingMode.AntiAlias;
 
@@ -70,26 +79,7 @@ public sealed partial class RegionOverlayForm
         // Live tool previews (active drawing in progress)
         PaintAnnotations(g);
 
-        // Select tool: draw selection highlight and handles
-        if (_mode == CaptureMode.Select && _selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _undoStack.Count)
-        {
-            var selected = _selectPreviewAnnotation ?? _undoStack[_selectedAnnotationIndex];
-            var bounds = GetAnnotationBounds(selected);
-            if (bounds.Width > 0 && bounds.Height > 0)
-            {
-                var selRect = Rectangle.Inflate(bounds, 4, 4);
-                SelectionFrameRenderer.DrawRectangle(g, selRect, fill: false);
-
-                var corners = new[] {
-                    new PointF(selRect.X, selRect.Y),
-                    new PointF(selRect.Right - 1, selRect.Y),
-                    new PointF(selRect.X, selRect.Bottom - 1),
-                    new PointF(selRect.Right - 1, selRect.Bottom - 1),
-                };
-                foreach (var c in corners)
-                    WindowsHandleRenderer.Paint(g, WindowsHandleRenderer.CenteredAt(c));
-            }
-        }
+        PaintSelectedDrawing(g);
 
         if (_mode == CaptureMode.ColorPicker)
             return; // magnifier is its own layered window, overlay stays static
@@ -122,13 +112,11 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Ocr when _isSelecting && _hasSelection:
             case CaptureMode.Scan when _isSelecting && _hasSelection:
             case CaptureMode.Sticker when _isSelecting && _hasSelection:
-            case CaptureMode.Upscale when _isSelecting && _hasSelection:
             case CaptureMode.Rectangle when _hasSelection && !_isSelecting:
             case CaptureMode.Center when _hasSelection && !_isSelecting:
             case CaptureMode.Ocr when _hasSelection && !_isSelecting:
             case CaptureMode.Scan when _hasSelection && !_isSelecting:
             case CaptureMode.Sticker when _hasSelection && !_isSelecting:
-            case CaptureMode.Upscale when _hasSelection && !_isSelecting:
                 SelectionFrameRenderer.DrawRectangle(g, _selectionRect);
                 var rectangleCursor = GetReadoutCursorPoint();
                 SelectionSizeReadout.Draw(
@@ -340,72 +328,13 @@ public sealed partial class RegionOverlayForm
             PickerMagnifierForm.LensSize,
             PickerMagnifierForm.LensSize);
 
-        PaintShadow(g, lensRect, 14f, alpha: 42, yOffset: 1f);
-        using var lensPath = RRect(lensRect, 14f);
-        using var background = new SolidBrush(UiChrome.SurfaceElevated);
-        using var outer = new Pen(UiChrome.SurfaceBorderSubtle, 1f);
-        using var inner = new Pen(UiChrome.SurfaceBorderStrong, 1.5f);
-        g.FillPath(background, lensPath);
-
-        var state = g.Save();
-        g.SetClip(lensPath);
-        g.InterpolationMode = InterpolationMode.NearestNeighbor;
-        g.PixelOffsetMode = PixelOffsetMode.Half;
-        g.DrawImage(_magBitmap, lensRect);
-        g.Restore(state);
-
-        g.DrawPath(outer, lensPath);
-        var innerRect = lensRect;
-        innerRect.Inflate(-1, -1);
-        using (var innerPath = RRect(innerRect, 13f))
-            g.DrawPath(inner, innerPath);
-
-        int cx = lensRect.X + lensRect.Width / 2;
-        int cy = lensRect.Y + lensRect.Height / 2;
-        using var dotFill = new SolidBrush(UiChrome.SurfaceTextPrimary);
-        using var dotBorder = new Pen(UiChrome.SurfaceBorderStrong, 1f);
-        g.FillRectangle(dotFill, cx - 2, cy - 2, 4, 4);
-        g.DrawRectangle(dotBorder, cx - 2, cy - 2, 4, 4);
-    }
-
-    private static void PaintShadow(Graphics g, RectangleF rect, float radius, int alpha = 52, float yOffset = 1f)
-    {
-        var oldSmooth = g.SmoothingMode;
-        var oldComp = g.CompositingMode;
-        var oldCompQual = g.CompositingQuality;
-        var oldPix = g.PixelOffsetMode;
-        g.SmoothingMode = SmoothingMode.AntiAlias;
-        g.CompositingMode = CompositingMode.SourceOver;
-        g.CompositingQuality = CompositingQuality.HighQuality;
-        g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-
-        // Fluent 2-layer shadow: ambient (soft, wide) + directional (tighter, more Y-offset)
-        var ambient = rect;
-        ambient.Inflate(8f, 8f);
-        ambient.Offset(0, yOffset + 1f);
-        int ambientAlpha = Math.Clamp((int)(alpha * 0.10f), 1, 255);
-        using (var path = RRect(ambient, radius + 8f))
-            g.FillPath(SketchRenderer.GetToolColorBrush(Color.FromArgb(ambientAlpha, 0, 0, 0)), path);
-
-        var directional = rect;
-        directional.Inflate(3f, 3f);
-        directional.Offset(0, yOffset + 4f);
-        int dirAlpha = Math.Clamp((int)(alpha * 0.22f), 1, 255);
-        using (var path = RRect(directional, radius + 3f))
-            g.FillPath(SketchRenderer.GetToolColorBrush(Color.FromArgb(dirAlpha, 0, 0, 0)), path);
-
-        g.SmoothingMode = oldSmooth;
-        g.CompositingMode = oldComp;
-        g.CompositingQuality = oldCompQual;
-        g.PixelOffsetMode = oldPix;
+        PickerMagnifierForm.DrawLens(g, lensRect, _magBitmap);
     }
 
     private static readonly Pen RulerShadowPen = new(Color.FromArgb(70, 0, 0, 0), 3f)
     { StartCap = LineCap.Flat, EndCap = LineCap.Flat };
     private static Pen? _rulerLinePen;
     private static Pen? _rulerTickPen;
-    private static SolidBrush? _rulerBgBrush;
-    private static Pen? _rulerBorderPen;
     private static SolidBrush? _rulerFgBrush;
     private static Font? _rulerFont;
     private static int _rulerThemeKey;
@@ -413,21 +342,15 @@ public sealed partial class RegionOverlayForm
     private static void EnsureRulerChrome()
     {
         var text = UiChrome.SurfaceTextPrimary;
-        var pill = UiChrome.SurfacePill;
-        var border = UiChrome.SurfaceBorderSubtle;
-        int key = HashCode.Combine(text.ToArgb(), pill.ToArgb(), border.ToArgb());
+        int key = text.ToArgb();
         if (_rulerLinePen != null && _rulerThemeKey == key) return;
 
         _rulerLinePen?.Dispose();
         _rulerTickPen?.Dispose();
-        _rulerBgBrush?.Dispose();
-        _rulerBorderPen?.Dispose();
         _rulerFgBrush?.Dispose();
 
         _rulerLinePen = new Pen(text, 1.8f) { StartCap = LineCap.Flat, EndCap = LineCap.Flat };
         _rulerTickPen = new Pen(text, 1.8f) { StartCap = LineCap.Round, EndCap = LineCap.Round };
-        _rulerBgBrush = new SolidBrush(pill);
-        _rulerBorderPen = new Pen(border, 1.4f);
         _rulerFgBrush = new SolidBrush(text);
         _rulerFont ??= UiChrome.ChromeFont(9.5f);
         _rulerThemeKey = key;
@@ -460,10 +383,7 @@ public sealed partial class RegionOverlayForm
         var sz = g.MeasureString(text, _rulerFont!);
         var mid = new PointF((from.X + to.X) / 2f, (from.Y + to.Y) / 2f);
         var label = new RectangleF(mid.X - sz.Width / 2f - 10, mid.Y - sz.Height - 14, sz.Width + 20, sz.Height + 10);
-        PaintShadow(g, label, 8f, 48, 1f);
-        using var path = RRect(label, 8f);
-        g.FillPath(_rulerBgBrush!, path);
-        g.DrawPath(_rulerBorderPen!, path);
+        WindowsDockRenderer.PaintSurface(g, label);
         g.DrawString(text, _rulerFont!, _rulerFgBrush!, label.X + 10, label.Y + 5);
 
         g.TextRenderingHint = System.Drawing.Text.TextRenderingHint.SystemDefault;
@@ -487,19 +407,20 @@ public sealed partial class RegionOverlayForm
         return _blurPreviewGraphics!;
     }
 
-    private void PaintBlurRect(Graphics g, Rectangle rect)
+    /// <param name="scale">Larger when the picture was shown smaller while blurring, so the same text stays just as hidden.</param>
+    private void PaintBlurRect(Graphics g, Rectangle rect, float scale = 1f)
     {
         if (rect.Width < 3 || rect.Height < 3) return;
         var clamped = Rectangle.Intersect(rect, new Rectangle(0, 0, _bmpW, _bmpH));
         if (clamped.Width < 1 || clamped.Height < 1) return;
-        int blockSize = Math.Clamp(Math.Min(clamped.Width, clamped.Height) / 12, 6, 18);
+        int blockSize = Math.Max(2, (int)Math.Ceiling(Math.Clamp(Math.Min(clamped.Width, clamped.Height) / scale / 12, 6, 18) * scale));
         int sw = Math.Max(1, clamped.Width / blockSize);
         int sh = Math.Max(1, clamped.Height / blockSize);
         var small = GetBlurPreviewGraphics(new Size(sw, sh));
         small.Clear(Color.Transparent);
         small.InterpolationMode = InterpolationMode.NearestNeighbor;
         small.PixelOffsetMode = PixelOffsetMode.Half;
-        small.DrawImage(_screenshot, new Rectangle(0, 0, sw, sh), clamped, GraphicsUnit.Pixel);
+        small.DrawImage(GetSafeScreenshot(), new Rectangle(0, 0, sw, sh), clamped, GraphicsUnit.Pixel);
 
         var state = g.Save();
         try

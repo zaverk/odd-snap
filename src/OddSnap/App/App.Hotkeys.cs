@@ -19,16 +19,18 @@ public partial class App
         _hotkeyService.PickerHotkeyPressed += OnPickerHotkeyPressed;
         _hotkeyService.ScanHotkeyPressed += () => OnToolHotkeyPressed(CaptureMode.Scan);
         _hotkeyService.StickerHotkeyPressed += () => OnToolHotkeyPressed(CaptureMode.Sticker);
-        _hotkeyService.UpscaleHotkeyPressed += () => OnToolHotkeyPressed(CaptureMode.Upscale);
         _hotkeyService.CenterHotkeyPressed += () => OnToolHotkeyPressed(CaptureMode.Center);
         _hotkeyService.RulerHotkeyPressed += () => OnToolHotkeyPressed(CaptureMode.Ruler);
-        _hotkeyService.GifHotkeyPressed += OnGifHotkeyPressed;
+        _hotkeyService.GifHotkeyPressed += OnRecordHotkeyPressed;
+        _hotkeyService.RecordGifHotkeyPressed += () => ToggleRecording(RecordingFormat.GIF);
         _hotkeyService.FullscreenHotkeyPressed += OnFullscreenHotkeyPressed;
         _hotkeyService.ActiveWindowHotkeyPressed += OnActiveWindowHotkeyPressed;
         _hotkeyService.ScrollCaptureHotkeyPressed += OnScrollCaptureHotkeyPressed;
         _hotkeyService.AiRedirectHotkeyPressed += OnAiRedirectHotkeyPressed;
         _hotkeyService.LastRegionHotkeyPressed += OnLastRegionHotkeyPressed;
+        _hotkeyService.PinLastHotkeyPressed += PinLastCapture;
         _hotkeyService.ToolbarHotkeyPressed += ToggleCaptureToolbar;
+        _hotkeyService.CopyOnlyHotkeyPressed += OnCopyOnlyHotkeyPressed;
 
         var s = _settingsService!.Settings;
         var failed = new List<string>();
@@ -40,26 +42,32 @@ public partial class App
 
         TryRegister(_hotkeyService.Register(s.HotkeyModifiers, s.HotkeyKey), "Capture", s.HotkeyModifiers, s.HotkeyKey);
         TryRegister(_hotkeyService.RegisterOcr(s.OcrHotkeyModifiers, s.OcrHotkeyKey), "OCR", s.OcrHotkeyModifiers, s.OcrHotkeyKey);
-        TryRegister(_hotkeyService.RegisterPicker(s.PickerHotkeyModifiers, s.PickerHotkeyKey), "Color Picker", s.PickerHotkeyModifiers, s.PickerHotkeyKey);
+        TryRegister(_hotkeyService.RegisterPicker(s.PickerHotkeyModifiers, s.PickerHotkeyKey), "Color picker", s.PickerHotkeyModifiers, s.PickerHotkeyKey);
         TryRegister(_hotkeyService.RegisterScan(s.ScanHotkeyModifiers, s.ScanHotkeyKey), "Scanner", s.ScanHotkeyModifiers, s.ScanHotkeyKey);
         TryRegister(_hotkeyService.RegisterSticker(s.StickerHotkeyModifiers, s.StickerHotkeyKey), "Sticker", s.StickerHotkeyModifiers, s.StickerHotkeyKey);
-        TryRegister(_hotkeyService.RegisterUpscale(s.UpscaleHotkeyModifiers, s.UpscaleHotkeyKey), "Upscale", s.UpscaleHotkeyModifiers, s.UpscaleHotkeyKey);
-        TryRegister(_hotkeyService.RegisterCenter(s.CenterHotkeyModifiers, s.CenterHotkeyKey), "Center Select", s.CenterHotkeyModifiers, s.CenterHotkeyKey);
+        TryRegister(_hotkeyService.RegisterCenter(s.CenterHotkeyModifiers, s.CenterHotkeyKey), "Center select", s.CenterHotkeyModifiers, s.CenterHotkeyKey);
         TryRegister(_hotkeyService.RegisterRuler(s.RulerHotkeyModifiers, s.RulerHotkeyKey), "Ruler", s.RulerHotkeyModifiers, s.RulerHotkeyKey);
-        TryRegister(_hotkeyService.RegisterGif(s.GifHotkeyModifiers, s.GifHotkeyKey), "GIF", s.GifHotkeyModifiers, s.GifHotkeyKey);
+        TryRegister(_hotkeyService.RegisterGif(s.GifHotkeyModifiers, s.GifHotkeyKey), "Record", s.GifHotkeyModifiers, s.GifHotkeyKey);
         TryRegister(_hotkeyService.RegisterFullscreen(s.FullscreenHotkeyModifiers, s.FullscreenHotkeyKey), "Fullscreen", s.FullscreenHotkeyModifiers, s.FullscreenHotkeyKey);
         TryRegister(_hotkeyService.RegisterActiveWindow(s.ActiveWindowHotkeyModifiers, s.ActiveWindowHotkeyKey), "Active Window", s.ActiveWindowHotkeyModifiers, s.ActiveWindowHotkeyKey);
         TryRegister(_hotkeyService.RegisterScrollCapture(s.ScrollCaptureHotkeyModifiers, s.ScrollCaptureHotkeyKey), "Scroll Capture", s.ScrollCaptureHotkeyModifiers, s.ScrollCaptureHotkeyKey);
-        TryRegister(_hotkeyService.RegisterAiRedirect(s.AiRedirectHotkeyModifiers, s.AiRedirectHotkeyKey), "AI Redirects", s.AiRedirectHotkeyModifiers, s.AiRedirectHotkeyKey);
+        TryRegister(_hotkeyService.RegisterAiRedirect(s.AiRedirectHotkeyModifiers, s.AiRedirectHotkeyKey), "AI redirects", s.AiRedirectHotkeyModifiers, s.AiRedirectHotkeyKey);
         var (lastRegionModifiers, lastRegionKey) = s.GetToolHotkey("_lastRegion");
         TryRegister(_hotkeyService.RegisterLastRegion(lastRegionModifiers, lastRegionKey), "Last captured region", lastRegionModifiers, lastRegionKey);
+        var (recordGifModifiers, recordGifKey) = s.GetToolHotkey("_recordGif");
+        TryRegister(_hotkeyService.RegisterRecordGif(recordGifModifiers, recordGifKey), "Record GIF", recordGifModifiers, recordGifKey);
+        var (pinModifiers, pinKey) = s.GetToolHotkey("_pinLast");
+        TryRegister(_hotkeyService.RegisterPinLast(pinModifiers, pinKey), "Pin last capture on top", pinModifiers, pinKey);
         var (toolbarModifiers, toolbarKey) = s.GetToolHotkey("_toolbar");
         TryRegister(_hotkeyService.RegisterToolbar(toolbarModifiers, toolbarKey), "Show/hide toolbar", toolbarModifiers, toolbarKey);
+        var (copyOnlyModifiers, copyOnlyKey) = s.GetToolHotkey("_copyOnly");
+        TryRegister(_hotkeyService.RegisterCopyOnly(copyOnlyModifiers, copyOnlyKey), "Copy without saving", copyOnlyModifiers, copyOnlyKey);
 
         if (failed.Count > 0)
-            ToastWindow.ShowError(
+            ToastWindow.ShowActionable(
                 "Hotkey conflict",
-                string.Format(LocalizationService.Translate("{0} - already in use by another app"), string.Join(", ", failed)));
+                string.Format(LocalizationService.Translate("{0} - already in use by another app"), string.Join(", ", failed)),
+                "Open Keyboard Shortcuts", () => ShowSettings(navigate: window => window.OpenToolShortcuts()), warning: true);
         else if (!_readyToastShown)
         {
             _readyToastShown = true;
@@ -106,6 +114,17 @@ public partial class App
         LaunchOverlay(_settingsService!.Settings.DefaultCaptureMode);
     }
 
+    /// <summary>The usual screenshot, but it only goes to the clipboard: no file, history or upload.</summary>
+    private void OnCopyOnlyHotkeyPressed()
+    {
+        if (TrySwitchActiveOverlay(_settingsService!.Settings.DefaultCaptureMode))
+            return;
+
+        if (Interlocked.CompareExchange(ref _isCapturing, 1, 0) != 0) return;
+        HideSettingsForCapture();
+        LaunchOverlay(_settingsService!.Settings.DefaultCaptureMode, copyOnly: true);
+    }
+
     private void OnToolHotkeyPressed(CaptureMode mode)
     {
         if (TrySwitchActiveOverlay(mode))
@@ -136,7 +155,10 @@ public partial class App
         LaunchOverlay(CaptureMode.ColorPicker);
     }
 
-    private void OnGifHotkeyPressed()
+    private void OnRecordHotkeyPressed() => ToggleRecording(_settingsService!.Settings.RecordingFormat);
+
+    /// <summary>Stops the current recording, or starts choosing an area for a new one.</summary>
+    private void ToggleRecording(RecordingFormat format)
     {
         if (RecordingForm.Current != null)
         {
@@ -146,7 +168,7 @@ public partial class App
 
         if (Interlocked.CompareExchange(ref _isCapturing, 1, 0) != 0) return;
         HideSettingsForCapture();
-        LaunchGifRecording();
+        LaunchRecording(format);
     }
 
     private void OnScrollCaptureHotkeyPressed()
@@ -170,14 +192,14 @@ public partial class App
     {
         if (Interlocked.CompareExchange(ref _isCapturing, 1, 0) != 0) return;
         HideSettingsForCapture();
-        LaunchWithDelay(CaptureFullscreenNow);
+        LaunchWithDelay(() => CaptureFullscreenNow(copyOnly: false));
     }
 
     private void OnActiveWindowHotkeyPressed()
     {
         if (Interlocked.CompareExchange(ref _isCapturing, 1, 0) != 0) return;
         HideSettingsForCapture();
-        LaunchWithDelay(CaptureActiveWindowNow);
+        LaunchWithDelay(() => CaptureActiveWindowNow(copyOnly: false));
     }
 
     private void OnLastRegionHotkeyPressed()

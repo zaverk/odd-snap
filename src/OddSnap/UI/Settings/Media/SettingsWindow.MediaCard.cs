@@ -59,7 +59,9 @@ public partial class SettingsWindow
         }
         var img = new System.Windows.Controls.Image
         {
-            Stretch = Stretch.UniformToFill,
+            // A sticker is a cut-out shape, so it is shown whole instead of filling the card.
+            Stretch = vm.Entry.Kind == HistoryKind.Sticker ? Stretch.Uniform : Stretch.UniformToFill,
+            Margin = vm.Entry.Kind == HistoryKind.Sticker ? new Thickness(8) : default,
             Opacity = 1
         };
         vm.ThumbnailImage = img;
@@ -87,7 +89,6 @@ public partial class SettingsWindow
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
             Margin = new Thickness(0, 8, 8, 0),
-            Cursor = Cursors.Hand,
             Opacity = 0,
             IsHitTestVisible = true,
             Focusable = true,
@@ -137,27 +138,75 @@ public partial class SettingsWindow
         }
         if (vm.Entry.Kind == HistoryKind.Image && HasHistoryFilePath(vm.Entry.FilePath))
         {
+            actionMenu.Items.Add(OpenInAiMenu.Create(vm.Entry));
             actionMenu.Items.Add(CreateCardActionMenuItem("Edit", () =>
             {
                 suppressOpenAction = true;
                 (System.Windows.Application.Current as App)?.OpenImageEditor(vm.Entry.FilePath);
-            }, "Mark up this capture with the capture tools, then save it as a new capture."));
+            }, "Draw on this capture, or change what is already drawn on it."));
+            actionMenu.Items.Add(CreateCardActionMenuItem("Pin on top", () =>
+            {
+                suppressOpenAction = true;
+                (System.Windows.Application.Current as App)?.PinCapture(vm.Entry.FilePath);
+            }, "Keep this capture above other windows at full size."));
+            actionMenu.Items.Add(CreateCardActionMenuItem("Print", () =>
+            {
+                suppressOpenAction = true;
+                App.PrintCapture(vm.Entry.FilePath);
+            }, "Print this capture."));
+        }
+        if (vm.Entry.Kind == HistoryKind.Sticker && HasHistoryFilePath(vm.Entry.FilePath))
+        {
+            actionMenu.Items.Add(CreateCardActionMenuItem("Edit", () =>
+            {
+                suppressOpenAction = true;
+                (System.Windows.Application.Current as App)?.OpenStickerEditor(vm.Entry.FilePath);
+            }, "Bring back or erase parts of this sticker."));
+        }
+        if (vm.Entry.Kind is HistoryKind.Video or HistoryKind.Gif && HasHistoryFilePath(vm.Entry.FilePath))
+        {
+            actionMenu.Items.Add(CreateCardActionMenuItem("Edit", () =>
+            {
+                suppressOpenAction = true;
+                (System.Windows.Application.Current as App)?.OpenRecordingEditor(vm.Entry.FilePath);
+            }, "Cut this recording, change its speed, or add captions."));
+        }
+        if (vm.Entry.Kind is HistoryKind.Image or HistoryKind.Video or HistoryKind.Gif && HasHistoryFilePath(vm.Entry.FilePath))
+        {
+            actionMenu.Items.Add(CreateCardActionMenuItem("Make smaller", () =>
+            {
+                suppressOpenAction = true;
+                (System.Windows.Application.Current as App)?.MakeSmaller(vm.Entry.FilePath);
+            }, "Save a copy that fits into the size you choose."));
         }
         if (HasHistoryFilePath(vm.Entry.FilePath))
         {
+            actionMenu.Items.Add(CreateCardActionMenuItem("Open in default app", () =>
+            {
+                suppressOpenAction = true;
+                OpenFileWithDefaultApp(vm.Entry.FilePath);
+            }, "Open this file outside of OddSnap."));
             actionMenu.Items.Add(CreateCardActionMenuItem("Show in folder", () =>
             {
                 suppressOpenAction = true;
                 ShowFileInFolder(vm.Entry.FilePath);
             }, "Show this file in File Explorer."));
         }
+        actionMenu.Items.Add(new Separator());
+        actionMenu.Items.Add(CreateCardActionMenuItem("Delete", () =>
+        {
+            suppressOpenAction = true;
+            DeleteHistoryItem(vm);
+        }, "Delete"));
 
         actionMenuBtn.ContextMenu = actionMenu;
+        var buttonPlacement = actionMenu.Placement;
         void OpenActionMenu()
         {
             suppressOpenAction = true;
             actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
             actionMenu.PlacementTarget = actionMenuBtn;
+            actionMenu.Placement = buttonPlacement;
             actionMenu.IsOpen = true;
         }
 
@@ -215,7 +264,6 @@ public partial class SettingsWindow
             Margin = new Thickness(HistoryCardMargin),
             CornerRadius = new CornerRadius(8),
             BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand,
             FocusVisualStyle = null,
             Focusable = true,
             Child = root,
@@ -292,7 +340,7 @@ public partial class SettingsWindow
 
             if (!_selectMode)
             {
-                OpenFileWithDefaultApp(vm.Entry.FilePath);
+                OpenHistoryItem(vm.Entry);
                 e.Handled = true;
                 return;
             }
@@ -305,6 +353,12 @@ public partial class SettingsWindow
         }
 
         card.MouseLeftButtonUp += (_, e) => ActivateCard(e);
+        card.MouseRightButtonUp += (_, e) =>
+        {
+            actionMenu.Placement = System.Windows.Controls.Primitives.PlacementMode.MousePoint;
+            actionMenu.IsOpen = true;
+            e.Handled = true;
+        };
         card.KeyDown += (_, e) =>
         {
             if (e.Key == Key.C && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
@@ -317,6 +371,7 @@ public partial class SettingsWindow
             if (!IsHistoryCardActivationKey(e))
                 return;
 
+            suppressOpenAction = false;
             ActivateCard(e);
         };
 
@@ -325,6 +380,7 @@ public partial class SettingsWindow
         card.PreviewMouseLeftButtonDown += (_, e) =>
         {
             dragStart = e.GetPosition(card);
+            suppressOpenAction = false; // only for the click it was set in
         };
         card.PreviewMouseMove += (_, e) =>
         {
@@ -353,6 +409,12 @@ public partial class SettingsWindow
         UpdateCardSelection(vm);
 
         return new MediaCardShell(card, imgContainer, info, actionMenuBtn, img, selectionBadge);
+    }
+
+    private void OpenHistoryItem(HistoryEntry entry)
+    {
+        if (System.Windows.Application.Current is not App app || !app.TryOpenEditor(entry))
+            OpenFileWithDefaultApp(entry.FilePath);
     }
 
     private async Task RunHistoryUploadFromMenuAsync(HistoryItemVM vm, MenuItem uploadItem)
@@ -481,13 +543,12 @@ public partial class SettingsWindow
             var errorBlock = new TextBlock
             {
                 Text = entry.UploadError,
-                FontSize = 9.5,
+                FontSize = 12,
                 FontFamily = UiChrome.UiFontFamily,
-                Foreground = Theme.Brush(Theme.DangerHover),
-                Opacity = 0.9,
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = entry.UploadError
             };
+            errorBlock.SetResourceReference(TextBlock.ForegroundProperty, "SystemFillColorCriticalBrush");
             AutomationProperties.SetName(errorBlock, "Upload error");
             AutomationProperties.SetHelpText(errorBlock, entry.UploadError);
             panel.Children.Add(errorBlock);
@@ -499,9 +560,9 @@ public partial class SettingsWindow
             var urlBlock = new TextBlock
             {
                 Text = entry.UploadUrl,
-                FontSize = 9.5,
+                FontSize = 12,
                 FontFamily = UiChrome.UiFontFamily,
-                Opacity = 0.45,
+                Foreground = Theme.Brush(Theme.TextSecondary),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 ToolTip = entry.UploadUrl
             };
@@ -516,6 +577,26 @@ public partial class SettingsWindow
         var menu = new ContextMenu();
         menu.SetResourceReference(ContextMenu.StyleProperty, "HistoryActionsMenuStyle");
         return menu;
+    }
+
+    private void DeleteHistoryItem(HistoryItemVM vm)
+    {
+        if (!ThemedConfirmDialog.Confirm(this, LocalizationService.Translate("Delete capture?"), vm.Entry.FileName,
+                LocalizationService.Translate("Delete"), LocalizationService.Translate("Cancel")))
+            return;
+
+        try
+        {
+            CancelImageSearchWork();
+            _historyService.DeleteEntries([vm.Entry]);
+            LoadCurrentHistoryTab(preserveTransientState: true);
+            UpdateHistoryActionButtons();
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogError("settings.history-delete-item", ex);
+            ToastWindow.ShowError(LocalizationService.Translate("Delete failed"), ex.Message);
+        }
     }
 
     private MenuItem CreateCardActionMenuItem(string label, Action action, string? helpText = null)

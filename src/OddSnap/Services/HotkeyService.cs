@@ -12,7 +12,6 @@ public sealed class HotkeyService : IDisposable
     private const int HOTKEY_SCAN = 9004;
     private const int HOTKEY_RULER = 9005;
     private const int HOTKEY_STICKER = 9006;
-    private const int HOTKEY_UPSCALE = 9007;
     private const int HOTKEY_GIF = 9008;
     private const int HOTKEY_FULLSCREEN = 9009;
     private const int HOTKEY_ACTIVE_WINDOW = 9010;
@@ -20,14 +19,16 @@ public sealed class HotkeyService : IDisposable
     private const int HOTKEY_AI_REDIRECT = 9012;
     private const int HOTKEY_CENTER = 9013;
     private const int HOTKEY_LAST_REGION = 9014;
+    private const int HOTKEY_PIN_LAST = 9017;
     private const int HOTKEY_TOOLBAR = 9015;
+    private const int HOTKEY_RECORD_GIF = 9016;
+    private const int HOTKEY_COPY_ONLY = 9018;
     private bool _captureRegistered;
     private bool _ocrRegistered;
     private bool _pickerRegistered;
     private bool _scanRegistered;
     private bool _rulerRegistered;
     private bool _stickerRegistered;
-    private bool _upscaleRegistered;
     private bool _gifRegistered;
     private bool _fullscreenRegistered;
     private bool _activeWindowRegistered;
@@ -35,7 +36,10 @@ public sealed class HotkeyService : IDisposable
     private bool _aiRedirectRegistered;
     private bool _centerRegistered;
     private bool _lastRegionRegistered;
+    private bool _pinLastRegistered;
+    private bool _recordGifRegistered;
     private bool _toolbarRegistered;
+    private bool _copyOnlyRegistered;
     private bool _registered;
 
     public event Action? HotkeyPressed;
@@ -44,7 +48,6 @@ public sealed class HotkeyService : IDisposable
     public event Action? ScanHotkeyPressed;
     public event Action? RulerHotkeyPressed;
     public event Action? StickerHotkeyPressed;
-    public event Action? UpscaleHotkeyPressed;
     public event Action? GifHotkeyPressed;
     public event Action? FullscreenHotkeyPressed;
     public event Action? ActiveWindowHotkeyPressed;
@@ -52,7 +55,10 @@ public sealed class HotkeyService : IDisposable
     public event Action? AiRedirectHotkeyPressed;
     public event Action? CenterHotkeyPressed;
     public event Action? LastRegionHotkeyPressed;
+    public event Action? PinLastHotkeyPressed;
+    public event Action? RecordGifHotkeyPressed;
     public event Action? ToolbarHotkeyPressed;
+    public event Action? CopyOnlyHotkeyPressed;
 
     private void EnsureMessageHook()
     {
@@ -90,7 +96,6 @@ public sealed class HotkeyService : IDisposable
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_SCAN);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_RULER);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_STICKER);
-        User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_UPSCALE);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_GIF);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_FULLSCREEN);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_ACTIVE_WINDOW);
@@ -98,13 +103,13 @@ public sealed class HotkeyService : IDisposable
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_AI_REDIRECT);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_CENTER);
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_LAST_REGION);
+        User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_PIN_LAST);
         _captureRegistered = false;
         _ocrRegistered = false;
         _pickerRegistered = false;
         _scanRegistered = false;
         _rulerRegistered = false;
         _stickerRegistered = false;
-        _upscaleRegistered = false;
         _gifRegistered = false;
         _fullscreenRegistered = false;
         _activeWindowRegistered = false;
@@ -112,8 +117,13 @@ public sealed class HotkeyService : IDisposable
         _aiRedirectRegistered = false;
         _centerRegistered = false;
         _lastRegionRegistered = false;
+        _pinLastRegistered = false;
         User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_TOOLBAR);
         _toolbarRegistered = false;
+        User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_RECORD_GIF);
+        _recordGifRegistered = false;
+        User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_COPY_ONLY);
+        _copyOnlyRegistered = false;
     }
 
     public bool Register(uint modifiers, uint key)
@@ -146,11 +156,6 @@ public sealed class HotkeyService : IDisposable
         return RegisterHotkey(ref _stickerRegistered, HOTKEY_STICKER, modifiers, key);
     }
 
-    public bool RegisterUpscale(uint modifiers, uint key)
-    {
-        return RegisterHotkey(ref _upscaleRegistered, HOTKEY_UPSCALE, modifiers, key);
-    }
-
     public bool RegisterGif(uint modifiers, uint key)
     {
         return RegisterHotkey(ref _gifRegistered, HOTKEY_GIF, modifiers, key);
@@ -181,13 +186,22 @@ public sealed class HotkeyService : IDisposable
         return RegisterHotkey(ref _centerRegistered, HOTKEY_CENTER, modifiers, key);
     }
 
+    public bool RegisterRecordGif(uint modifiers, uint key)
+        => RegisterHotkey(ref _recordGifRegistered, HOTKEY_RECORD_GIF, modifiers, key);
+
     public bool RegisterLastRegion(uint modifiers, uint key)
     {
         return RegisterHotkey(ref _lastRegionRegistered, HOTKEY_LAST_REGION, modifiers, key);
     }
 
+    public bool RegisterPinLast(uint modifiers, uint key)
+        => RegisterHotkey(ref _pinLastRegistered, HOTKEY_PIN_LAST, modifiers, key);
+
     public bool RegisterToolbar(uint modifiers, uint key)
         => RegisterHotkey(ref _toolbarRegistered, HOTKEY_TOOLBAR, modifiers, key);
+
+    public bool RegisterCopyOnly(uint modifiers, uint key)
+        => RegisterHotkey(ref _copyOnlyRegistered, HOTKEY_COPY_ONLY, modifiers, key);
 
     public void Unregister()
     {
@@ -197,7 +211,6 @@ public sealed class HotkeyService : IDisposable
         if (_scanRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_SCAN); _scanRegistered = false; }
         if (_rulerRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_RULER); _rulerRegistered = false; }
         if (_stickerRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_STICKER); _stickerRegistered = false; }
-        if (_upscaleRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_UPSCALE); _upscaleRegistered = false; }
         if (_gifRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_GIF); _gifRegistered = false; }
         if (_fullscreenRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_FULLSCREEN); _fullscreenRegistered = false; }
         if (_activeWindowRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_ACTIVE_WINDOW); _activeWindowRegistered = false; }
@@ -205,7 +218,10 @@ public sealed class HotkeyService : IDisposable
         if (_aiRedirectRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_AI_REDIRECT); _aiRedirectRegistered = false; }
         if (_centerRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_CENTER); _centerRegistered = false; }
         if (_lastRegionRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_LAST_REGION); _lastRegionRegistered = false; }
+        if (_pinLastRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_PIN_LAST); _pinLastRegistered = false; }
         if (_toolbarRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_TOOLBAR); _toolbarRegistered = false; }
+        if (_recordGifRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_RECORD_GIF); _recordGifRegistered = false; }
+        if (_copyOnlyRegistered) { User32.UnregisterHotKey(IntPtr.Zero, HOTKEY_COPY_ONLY); _copyOnlyRegistered = false; }
         if (_registered)
         {
             ComponentDispatcher.ThreadPreprocessMessage -= OnMsg;
@@ -223,7 +239,6 @@ public sealed class HotkeyService : IDisposable
         else if (id == HOTKEY_SCAN) { InvokeHandlersSafely(ScanHotkeyPressed, "hotkey.scan"); handled = true; }
         else if (id == HOTKEY_RULER) { InvokeHandlersSafely(RulerHotkeyPressed, "hotkey.ruler"); handled = true; }
         else if (id == HOTKEY_STICKER) { InvokeHandlersSafely(StickerHotkeyPressed, "hotkey.sticker"); handled = true; }
-        else if (id == HOTKEY_UPSCALE) { InvokeHandlersSafely(UpscaleHotkeyPressed, "hotkey.upscale"); handled = true; }
         else if (id == HOTKEY_GIF) { InvokeHandlersSafely(GifHotkeyPressed, "hotkey.gif"); handled = true; }
         else if (id == HOTKEY_FULLSCREEN) { InvokeHandlersSafely(FullscreenHotkeyPressed, "hotkey.fullscreen"); handled = true; }
         else if (id == HOTKEY_ACTIVE_WINDOW) { InvokeHandlersSafely(ActiveWindowHotkeyPressed, "hotkey.active-window"); handled = true; }
@@ -231,7 +246,10 @@ public sealed class HotkeyService : IDisposable
         else if (id == HOTKEY_AI_REDIRECT) { InvokeHandlersSafely(AiRedirectHotkeyPressed, "hotkey.ai-redirect"); handled = true; }
         else if (id == HOTKEY_CENTER) { InvokeHandlersSafely(CenterHotkeyPressed, "hotkey.center"); handled = true; }
         else if (id == HOTKEY_LAST_REGION) { InvokeHandlersSafely(LastRegionHotkeyPressed, "hotkey.last-region"); handled = true; }
+        else if (id == HOTKEY_PIN_LAST) { InvokeHandlersSafely(PinLastHotkeyPressed, "hotkey.pin-last"); handled = true; }
         else if (id == HOTKEY_TOOLBAR) { InvokeHandlersSafely(ToolbarHotkeyPressed, "hotkey.toolbar"); handled = true; }
+        else if (id == HOTKEY_RECORD_GIF) { InvokeHandlersSafely(RecordGifHotkeyPressed, "hotkey.record-gif"); handled = true; }
+        else if (id == HOTKEY_COPY_ONLY) { InvokeHandlersSafely(CopyOnlyHotkeyPressed, "hotkey.copy-only"); handled = true; }
     }
 
     private static void InvokeHandlersSafely(Action? handlers, string context)

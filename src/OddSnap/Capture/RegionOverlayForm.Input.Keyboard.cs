@@ -35,7 +35,7 @@ public sealed partial class RegionOverlayForm
         }
 
         // Editing a selection: Enter uploads it and copies the link (text entry handles its own Enter).
-        if (e.KeyCode == Keys.Enter && _regionEditing && !_isTyping)
+        if (e.KeyCode == Keys.Enter && _regionEditing && !IsEditor && !_isTyping)
         {
             e.SuppressKeyPress = true;
             e.Handled = true;
@@ -44,7 +44,7 @@ public sealed partial class RegionOverlayForm
         }
 
         // Editing a selection: Ctrl+C copies the image to the clipboard.
-        if (e.KeyCode == Keys.C && e.Control && !e.Shift && !e.Alt && _regionEditing && !_isTyping)
+        if (e.KeyCode == Keys.C && e.Control && !e.Shift && !e.Alt && _regionEditing && !IsEditor && !_isTyping)
         {
             e.SuppressKeyPress = true;
             e.Handled = true;
@@ -52,46 +52,27 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
-        // Editing an image: Enter saves it (text entry handles its own Enter).
-        if (e.KeyCode == Keys.Enter && !EditorBounds.IsEmpty && !_isTyping)
+        if (HandleEditorViewKey(e) || HandleEditorImageKey(e))
+            return;
+
+        if (IsEditor && e is { KeyCode: Keys.S, Control: true })
         {
             e.SuppressKeyPress = true;
             e.Handled = true;
-            RegionSelected?.Invoke(EditorBounds);
+            SaveEditor(asCopy: e.Shift && CanSaveCopy);
             return;
         }
-
-        // Undoing past every later annotation undoes the last cut out.
-        if (e.KeyCode == Keys.Z && e.Control && !e.Shift && _undoStack.Count == 0 && TryUndoCutOut())
-            return;
 
         // Undo must work in all states (emoji placing, typing, etc.)
-        if (e.KeyCode == Keys.Z && e.Control && _undoStack.Count > 0)
+        if (e is { KeyCode: Keys.Z, Control: true, Shift: false } && _past.Count > 0)
         {
-            CancelActivePointerInteraction();
-            var last = RemoveLastAnnotation();
-            _redoStack.Add(last);
-            // Update step counter when undoing a step number
-            if (last is StepNumberAnnotation)
-            {
-                var remaining = _undoStack.OfType<StepNumberAnnotation>().LastOrDefault();
-                _nextStepNumber = remaining != null ? remaining.Number + 1 : 1;
-            }
-            if (_selectedAnnotationIndex >= _undoStack.Count)
-                _selectedAnnotationIndex = -1;
-            Invalidate(InflateForRepaint(GetAnnotationBounds(last)));
+            Undo();
             return;
         }
 
-        if ((e.KeyCode == Keys.Y && e.Control || e.KeyCode == Keys.Z && e.Control && e.Shift) && _redoStack.Count > 0)
+        if ((e.KeyCode == Keys.Y && e.Control || e.KeyCode == Keys.Z && e.Control && e.Shift) && _future.Count > 0)
         {
-            CancelActivePointerInteraction();
-            var annotation = _redoStack[^1];
-            _redoStack.RemoveAt(_redoStack.Count - 1);
-            RestoreAnnotation(annotation);
-            if (annotation is StepNumberAnnotation step)
-                _nextStepNumber = Math.Max(_nextStepNumber, step.Number + 1);
-            Invalidate(InflateForRepaint(GetAnnotationBounds(annotation)));
+            Redo();
             return;
         }
 
@@ -107,6 +88,7 @@ public sealed partial class RegionOverlayForm
 
         if (_fontPickerOpen) return;
         if (_isTyping) return;
+        if (HandleSelectedDrawingKey(e)) return;
         if (TryHandleAnnotationToolHotkey(e.KeyCode))
         {
             e.SuppressKeyPress = true;
@@ -116,23 +98,18 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
-        // Delete selected annotation
-        if (e.KeyCode == Keys.Delete && _mode == CaptureMode.Select && _selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _undoStack.Count)
+        // Done drawing: back to choosing what to capture.
+        if (!IsEditor && e.KeyCode == Keys.Enter && ToolDef.IsAnnotationTool(_mode))
         {
-            var bounds = InflateForRepaint(GetAnnotationBounds(_undoStack[_selectedAnnotationIndex]));
-            CancelActivePointerInteraction();
-            _undoStack.RemoveAt(_selectedAnnotationIndex);
-            _redoStack.Clear();
-            MarkCommittedAnnotationsDirty();
-            _selectedAnnotationIndex = -1;
-            _selectPreviewAnnotation = null;
-            _renderSkipIndex = -1;
-            _isSelectDragging = false;
-            _isSelectResizing = false;
-            Invalidate(bounds);
-            return;
+            SetMode(CaptureMode.Rectangle);
+            e.Handled = e.SuppressKeyPress = true;
         }
     }
+
+    /// <summary>A for arrow, T for text: works next to the number keys.</summary>
+    private ToolDef? FindToolByLetter(uint key) => key is < 'A' or > 'Z'
+        ? null
+        : _visibleTools.FirstOrDefault(tool => tool.Letter == key && (tool.Group == 1 || IsEditor));
 
     private bool TryHandleAnnotationToolHotkey(Keys keyCode)
     {
@@ -143,9 +120,9 @@ public sealed partial class RegionOverlayForm
         uint vk = unchecked((uint)(keyCode & Keys.KeyCode));
 
         if (!_annotationHotkeysByChord.TryGetValue((mod, vk), out var tool))
-            return false;
+            tool = mod == 0 ? FindToolByLetter(vk) : null;
 
-        if (IsCursorTool(tool))
+        if (tool is not null && IsCursorTool(tool))
         {
             if (!HasCursorToggle || _isTyping)
                 return false;
@@ -153,7 +130,7 @@ public sealed partial class RegionOverlayForm
             return true;
         }
 
-        if (tool.Mode is null)
+        if (tool?.Mode is null)
             return false;
 
         SetTool(tool);

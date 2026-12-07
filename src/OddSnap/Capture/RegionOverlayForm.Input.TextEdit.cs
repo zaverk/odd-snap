@@ -15,10 +15,12 @@ public sealed partial class RegionOverlayForm
         // Sync from TextBox before committing
         if (_textBox != null && _textBox.Visible)
             _textBuffer = _textBox.Text;
-        if (_isTyping && _textBuffer.Length > 0)
-            AddAnnotation(new TextAnnotation(_textPos, _textBuffer, _textFontSize, _toolColor, _textBold, _textItalic, _textStroke, _textShadow, _textBackground, _textFontFamily,
-                _textStrokeWidth, _textBackgroundStyle));
+        bool wasTyping = _isTyping;
         _isTyping = false;
+        if (wasTyping)
+            FinishText(_textBuffer.Length == 0
+                ? null
+                : new TextAnnotation(_textPos, _textBuffer, _textFontSize, _toolColor, _textBold, _textItalic, _textStroke, _textShadow, _textBackground, _textFontFamily, _textStrokeWidth, _textBackgroundStyle));
         SetSnapGuides(false, false);
         _textBuffer = "";
         InvalidateActiveTextLayout();
@@ -26,6 +28,47 @@ public sealed partial class RegionOverlayForm
         HideTextBox();
         RefreshOverlayUiChrome();
         Invalidate();
+    }
+
+    private void FinishText(TextAnnotation? text)
+    {
+        if (_editedText is not { } old)
+        {
+            if (text is not null)
+                AddAnnotation(text);
+            return;
+        }
+
+        // Back in its place between the other drawings, and one step to undo.
+        int index = Math.Min(_editedTextIndex, _drawings.Count);
+        _editedText = null;
+        _drawings.Insert(index, old);
+        if (text is not null)
+            text = text with { Scale = old.Scale };
+        if (text != old)
+        {
+            RememberState();
+            _drawings.RemoveAt(index);
+            if (text is not null)
+                _drawings.Insert(index, text);
+        }
+
+        if (text is not null)
+            Pick(index);
+        DrawingsChanged();
+    }
+
+    /// <summary>The text being changed. It is not among the other drawings while it is.</summary>
+    private TextAnnotation? _editedText;
+    private int _editedTextIndex;
+
+    private static readonly Graphics TextMeasureGraphics = CreateTextMeasureGraphics();
+
+    private static Graphics CreateTextMeasureGraphics()
+    {
+        var graphics = Graphics.FromImage(new Bitmap(1, 1));
+        graphics.TextRenderingHint = System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+        return graphics;
     }
 
     private static RectangleF MeasureTextRect(Point pos, string text, float fontSize, string fontFamily, bool bold, bool italic, bool background = false)
@@ -36,7 +79,8 @@ public sealed partial class RegionOverlayForm
         var font = GetAnnotationFont(fontFamily, fontSize, style);
         string display = text.Length > 0 ? text : "Type here...";
         using var path = new GraphicsPath();
-        using var format = new StringFormat(StringFormat.GenericTypographic)
+        // Same layout as the DrawString calls that paint the text, or the box would not fit around it.
+        using var format = new StringFormat
         {
             FormatFlags = StringFormatFlags.NoClip | StringFormatFlags.MeasureTrailingSpaces
         };
@@ -53,6 +97,16 @@ public sealed partial class RegionOverlayForm
             var size = TextRenderer.MeasureText(display, font, Size.Empty,
                 TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
             bounds = new RectangleF(pos.X, pos.Y, Math.Max(1, size.Width), Math.Max(1, size.Height));
+        }
+
+        else
+        {
+            // Painted glyphs are fitted to the pixel grid, which makes long text wider than its outline.
+            float emSize = font.SizeInPoints * 96f / 72f;
+            SizeF drawn;
+            lock (TextMeasureGraphics)
+                drawn = TextMeasureGraphics.MeasureString(display, font, PointF.Empty, format);
+            bounds.Width = Math.Max(bounds.Width, pos.X + drawn.Width - emSize / 6f - bounds.X);
         }
 
         int padX = background ? 16 : 8;
@@ -101,11 +155,15 @@ public sealed partial class RegionOverlayForm
     }
 
     private List<TextAnnotation> GetTextAnnotations() =>
-        _undoStack.OfType<TextAnnotation>().ToList();
+        _drawings.OfType<TextAnnotation>().ToList();
 
     private void BeginEditingTextAnnotation(TextAnnotation annotation)
     {
-        RemoveAnnotation(annotation);
+        Deselect();
+        _editedText = annotation;
+        _editedTextIndex = _drawings.IndexOf(annotation);
+        _drawings.RemoveAt(_editedTextIndex);
+        MarkCommittedAnnotationsDirty();
         _isTyping = true;
         _textPos = annotation.Pos;
         _textBuffer = annotation.Text;
@@ -135,18 +193,30 @@ public sealed partial class RegionOverlayForm
         return -1;
     }
 
-    private float MeasureTextPrefixWidth(string text, int length, Font font)
+    /// <summary>
+    /// Distance from the text position to the edge after <paramref name="length"/> characters, laid out
+    /// like the DrawString calls that paint the text. The caret, the selection and clicks all use it.
+    /// </summary>
+    internal static float MeasureTextPrefixWidth(string text, int length, Font font)
     {
-        if (length <= 0 || string.IsNullOrEmpty(text))
+        length = Math.Clamp(length, 0, text.Length);
+        if (text.Length == 0)
             return 0f;
 
-        length = Math.Min(length, text.Length);
-        var size = TextRenderer.MeasureText(text[..length], font, Size.Empty,
-            TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine);
-        return size.Width;
+        using var format = new StringFormat
+        {
+            FormatFlags = StringFormatFlags.NoClip | StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces
+        };
+        format.SetMeasurableCharacterRanges([new CharacterRange(0, Math.Max(1, length))]);
+        lock (TextMeasureGraphics)
+        {
+            var regions = TextMeasureGraphics.MeasureCharacterRanges(text, font, new RectangleF(0, 0, 100_000, 10_000), format);
+            using var region = regions[0];
+            var bounds = region.GetBounds(TextMeasureGraphics);
+            return length == 0 ? bounds.Left : bounds.Right;
+        }
     }
 
-    /// <summary>The band just outside the text being edited; dragging there moves the text.</summary>
     private bool IsOnActiveTextMoveFrame(Point p)
     {
         var rect = GetActiveTextRect();

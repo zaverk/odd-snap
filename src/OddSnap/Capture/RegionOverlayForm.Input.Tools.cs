@@ -9,7 +9,8 @@ public sealed partial class RegionOverlayForm
 {
     protected override void OnMouseDoubleClick(MouseEventArgs e)
     {
-        if (e.Button != MouseButtons.Left) return;
+        if (e.Button != MouseButtons.Left || MapEditorMouse(e) is not { } mapped) return;
+        e = mapped;
         // Double-click inside the text being edited selects a word.
         if (_isTyping && GetActiveTextRect().Contains(e.Location))
         {
@@ -35,9 +36,10 @@ public sealed partial class RegionOverlayForm
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
-        if (HandleColorPickerDrag(e.Location) || HandleTextStyleSliderDrag(e.Location))
+        if (HandleColorPickerDrag(e.Location) || HandleTextStyleSliderDrag(e.Location) || TryContinueEditorPan(e))
             return;
 
+        e = MapEditorMouse(e) ?? e;
         if (_isRegionAdjusting)
         {
             UpdateRegionAdjust(e.Location);
@@ -72,7 +74,7 @@ public sealed partial class RegionOverlayForm
         }
 
         if (_isSelecting &&
-            _mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker or CaptureMode.Upscale)
+            _mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker)
         {
             QueueSelectionDragMove(e.Location);
             return;
@@ -167,88 +169,35 @@ public sealed partial class RegionOverlayForm
             _hoveredTextBtn = GetTextToolbarButtonAt(e.Location);
         if (_hoveredTextBtn != prevTextBtn)
         {
-            _textBtnTooltip = GetTextToolbarTooltip(_hoveredTextBtn);
+            UpdateTextToolbarTooltip();
             needsRepaint = true;
         }
 
-        // Select tool resize
-        if (_isSelectResizing && _selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _undoStack.Count && _selectResizeOriginalAnnotation is not null)
-        {
-            ClearCrosshairGuides();
-            SetSnapGuides(false, false);
-            var oldBounds = GetAnnotationBounds(_selectPreviewAnnotation ?? _undoStack[_selectedAnnotationIndex]);
-            int dx = e.Location.X - _selectDragStart.X;
-            int dy = e.Location.Y - _selectDragStart.Y;
-            var ob = _selectHandleBounds;
-            Rectangle nb = _selectResizeHandle switch
-            {
-                0 => Rectangle.FromLTRB(ob.Left + dx, ob.Top + dy, ob.Right, ob.Bottom),  // TL
-                1 => Rectangle.FromLTRB(ob.Left, ob.Top + dy, ob.Right + dx, ob.Bottom),  // TR
-                2 => Rectangle.FromLTRB(ob.Left + dx, ob.Top, ob.Right, ob.Bottom + dy),  // BL
-                3 => Rectangle.FromLTRB(ob.Left, ob.Top, ob.Right + dx, ob.Bottom + dy),  // BR
-                _ => ob
-            };
-            if (nb.Width > 5 && nb.Height > 5)
-            {
-                var scaled = ScaleAnnotation(_selectResizeOriginalAnnotation, ob, nb);
-                _selectPreviewAnnotation = scaled;
-                var newBounds = GetAnnotationBounds(scaled);
-                InvalidateLiveTransform(oldBounds, newBounds);
-            }
+        if (ContinueChangingDrawing(e.Location))
             return;
-        }
-
-        // Select tool move drag
-        if (_isSelectDragging && _selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _undoStack.Count)
-        {
-            ClearCrosshairGuides();
-            var current = _selectPreviewAnnotation ?? _undoStack[_selectedAnnotationIndex];
-            var currentBounds = GetAnnotationBounds(current);
-            var desiredTopLeft = new Point(e.Location.X - _selectDragOffset.X, e.Location.Y - _selectDragOffset.Y);
-            var snappedTopLeft = SnapPointToGlobalCenter(
-                new Rectangle(desiredTopLeft, currentBounds.Size),
-                desiredTopLeft);
-            int dx = snappedTopLeft.X - currentBounds.X;
-            int dy = snappedTopLeft.Y - currentBounds.Y;
-            if (Math.Abs(dx) > 0 || Math.Abs(dy) > 0)
-            {
-                var moved = MoveAnnotation(current, dx, dy);
-                _selectPreviewAnnotation = moved;
-                InvalidateLiveTransform(currentBounds, GetAnnotationBounds(moved));
-            }
-            else
-                SetSnapGuides(false, false);
-            return;
-        }
 
         // Cursor: show appropriate cursor for context
         System.Windows.Forms.Cursor target;
         if (_fontPickerOpen && _fontPickerRect.Contains(e.Location))
         {
-            if (IsPointInFontPickerSearch(e.Location))
-                target = Cursors.IBeam;
-            else if (IsPointInFontPickerScrollbar(e.Location) || IsPointInFontPickerList(e.Location))
-                target = Cursors.Hand;
-            else
-                target = Cursors.Default;
+            target = IsPointInFontPickerSearch(e.Location) ? Cursors.IBeam
+                : IsPointInFontPickerList(e.Location) ? Cursors.Hand
+                : Cursors.Default;
         }
         else if (_emojiPickerOpen && _emojiPickerRect.Contains(e.Location))
         {
-            if (IsPointInEmojiPickerSearch(e.Location))
-                target = Cursors.IBeam;
-            else if (IsPointInEmojiPickerItem(e.Location))
-                target = Cursors.Hand;
-            else
-                target = Cursors.Default;
+            target = IsPointInEmojiPickerSearch(e.Location) ? Cursors.IBeam
+                : IsPointInEmojiPickerItem(e.Location) ? Cursors.Hand
+                : Cursors.Default;
         }
         else if (_colorPickerOpen && _colorPickerRect.Contains(e.Location))
             target = IsPointInColorPickerSwatch(e.Location) ? Cursors.Hand : Cursors.Default;
         else if (_toolbarRect.Contains(e.Location))
             target = btn >= 0 ? Cursors.Hand : Cursors.Default;
-        else if (_isTyping && _hoveredTextBtn >= 0)
-            target = Cursors.Hand;
+        else if (_textStylePopupOpen && _textStylePopupRect.Contains(e.Location))
+            target = IsOnTextStyleControl(e.Location) ? Cursors.Hand : Cursors.Default;
         else if (_isTyping && _textToolbarRect.Contains(e.Location))
-            target = Cursors.Default;
+            target = _hoveredTextBtn >= 0 ? Cursors.Hand : Cursors.Default;
         else if (_isTyping)
         {
             int h = GetTextHandle(e.Location);
@@ -259,18 +208,8 @@ public sealed partial class RegionOverlayForm
         }
         else if (TryGetRegionEditCursor(e.Location, out var regionCursor))
             target = regionCursor;
-        else if (_mode == CaptureMode.Select)
-        {
-            int sh = GetSelectHandle(e.Location);
-            if (sh >= 0) target = sh is 0 or 3 ? Cursors.SizeNWSE : Cursors.SizeNESW;
-            else if (_selectedAnnotationIndex >= 0 && GetAnnotationBounds(_undoStack[_selectedAnnotationIndex]).Contains(e.Location))
-                target = Cursors.SizeAll;
-            else
-            {
-                int h = HitTestAnnotation(e.Location);
-                target = h >= 0 ? Cursors.Hand : Cursors.Default;
-            }
-        }
+        else if (GetSelectionCursor(e.Location) is { } forDrawing)
+            target = forDrawing;
         else if (_mode == CaptureMode.Text && !_isTyping)
             target = Cursors.IBeam;
         else
@@ -301,7 +240,6 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Ocr when !_isSelecting:
             case CaptureMode.Scan when !_isSelecting:
             case CaptureMode.Sticker when !_isSelecting:
-            case CaptureMode.Upscale when !_isSelecting:
                 // No window highlight while a finished selection is being edited.
                 if (_regionEditing)
                     break;
@@ -333,21 +271,15 @@ public sealed partial class RegionOverlayForm
                 InvalidateLivePreview(NormRect(_highlightStart, oldCursor), NormRect(_highlightStart, e.Location), 18);
                 break;
             case CaptureMode.RectShape when _isRectShapeDragging:
-                InvalidateLivePreview(GetShapeRect(oldCursor), GetShapeRect(e.Location), 18);
-                break;
             case CaptureMode.CircleShape when _isCircleShapeDragging:
-                InvalidateLivePreview(GetShapeRect(oldCursor), GetShapeRect(e.Location), 18);
-                break;
             case CaptureMode.Line when _isLineDragging:
-                InvalidateLivePreview(RectFromPoints(_lineStart, oldCursor, 1), RectFromPoints(_lineStart, e.Location, 1), 18);
+            case CaptureMode.Arrow when _isArrowDragging:
+                InvalidateLivePreview(GetDrawingInProgressExtent(oldCursor), GetDrawingInProgressExtent(e.Location), 0);
                 break;
             case CaptureMode.Ruler when _isRulerDragging:
                 InvalidateLivePreview(GetRulerPaintBounds(_rulerStart, GetRulerEnd(oldCursor)), GetRulerPaintBounds(_rulerStart, GetRulerEnd(e.Location)), 0);
                 break;
-            case CaptureMode.Arrow when _isArrowDragging:
-                InvalidateLivePreview(RectFromPoints(_arrowStart, oldCursor, 1), RectFromPoints(_arrowStart, e.Location, 1), 32);
-                break;
-            case CaptureMode.Blur when _isBlurring:
+            case CaptureMode.Blur or CaptureMode.Blackout or CaptureMode.Spotlight when _isBlurring:
                 InvalidateLivePreview(NormRect(_blurStart, oldCursor), NormRect(_blurStart, e.Location), 18);
                 break;
             case CaptureMode.Eraser when _isEraserDragging:
@@ -363,7 +295,7 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Draw when _isSelecting:
                 if (_currentStroke is { Count: > 0 })
                 {
-                    var oldDirty = GetDrawPreviewBounds();
+                    var oldDirty = GetDrawingInProgressExtent(e.Location);
                     if ((ModifierKeys & Keys.Shift) != 0)
                     {
                         var start = _currentStroke[0];
@@ -376,18 +308,13 @@ public sealed partial class RegionOverlayForm
                     {
                         _currentStroke.Add(e.Location);
                     }
-                    InvalidateLivePreview(oldDirty, GetDrawPreviewBounds(), 18);
+                    InvalidateLivePreview(oldDirty, GetDrawingInProgressExtent(e.Location), 0);
                 }
                 break;
             case CaptureMode.CurvedArrow when _isCurvedArrowDragging:
-                var oldCurveDirty = _currentCurvedArrow is { Count: > 0 }
-                    ? BoundsOfPoints(_currentCurvedArrow, 16)
-                    : Rectangle.Empty;
+                var oldCurve = GetDrawingInProgressExtent(e.Location);
                 _currentCurvedArrow?.Add(e.Location);
-                var newCurveDirty = _currentCurvedArrow is { Count: > 0 }
-                    ? BoundsOfPoints(_currentCurvedArrow, 16)
-                    : Rectangle.Empty;
-                InvalidateLivePreview(oldCurveDirty, newCurveDirty, 18);
+                InvalidateLivePreview(oldCurve, GetDrawingInProgressExtent(e.Location), 0);
                 break;
         }
 
@@ -456,7 +383,7 @@ public sealed partial class RegionOverlayForm
     }
 
     private static bool IsRegionSelectionDragMode(CaptureMode mode) =>
-        mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker or CaptureMode.Upscale;
+        mode is CaptureMode.Rectangle or CaptureMode.Center or CaptureMode.Ocr or CaptureMode.Scan or CaptureMode.Sticker;
 
     private void QueueSelectionDragMove(Point location)
     {
@@ -559,16 +486,6 @@ public sealed partial class RegionOverlayForm
             Invalidate(union);
     }
 
-    private Rectangle GetDrawPreviewBounds()
-    {
-        if (_currentStroke is not { Count: > 0 })
-            return Rectangle.Empty;
-
-        return (ModifierKeys & Keys.Shift) != 0 && _currentStroke.Count >= 2
-            ? RectFromPoints(_currentStroke[0], _currentStroke[^1], 8)
-            : BoundsOfPoints(_currentStroke, 8);
-    }
-
     private static float GetPathLength(List<Point> points)
     {
         float length = 0f;
@@ -583,8 +500,15 @@ public sealed partial class RegionOverlayForm
 
     protected override void OnMouseUp(MouseEventArgs e)
     {
-        if (e.Button != MouseButtons.Left) return;
+        if (_cancelOnRightUp)
+        {
+            if (e.Button == MouseButtons.Right) Cancel();
+            return;
+        }
+
+        if (TryEndEditorPan() || e.Button != MouseButtons.Left) return;
         if (EndColorPickerDrag() || EndTextStyleSliderDrag()) return;
+        e = MapEditorMouse(e) ?? e;
         if (EndRegionAdjust()) return;
         if (_isSelecting && IsRegionSelectionDragMode(_mode))
         {
@@ -594,9 +518,7 @@ public sealed partial class RegionOverlayForm
         }
         SetSnapGuides(false, false);
 
-        // End select drag/resize
-        if (_isSelectResizing) { CommitSelectTransform(); _isSelectResizing = false; _selectResizeHandle = -1; _selectResizeOriginalAnnotation = null; Invalidate(); return; }
-        if (_isSelectDragging) { CommitSelectTransform(); _isSelectDragging = false; Invalidate(); return; }
+        if (EndChangingDrawing()) return;
         // End text move/resize
         if (_textSelecting) { _textSelecting = false; return; }
         if (_textDragging) { _textDragging = false; RefreshOverlayUiChrome(); return; }
@@ -617,15 +539,15 @@ public sealed partial class RegionOverlayForm
                 _isRectShapeDragging = false;
                 var rectShape = GetShapeRect(e.Location);
                 if (rectShape.Width > 2 && rectShape.Height > 2)
-                    AddAnnotation(new RectShapeAnnotation(rectShape, _toolColor, GetStrokeWidth("rectShape"), IsShapeFillModifierDown));
-                Invalidate(InflateForRepaint(rectShape, GetStrokePaintPad(GetStrokeWidth("rectShape"))));
+                    AddAnnotation(new RectShapeAnnotation(rectShape, _toolColor, _fillShapes || IsShapeFillModifierDown));
+                Invalidate(InflateForRepaint(rectShape, GetStrokePaintPad(CurrentStrokeWidth)));
                 break;
             case CaptureMode.CircleShape when _isCircleShapeDragging:
                 _isCircleShapeDragging = false;
                 var circleShape = GetShapeRect(e.Location);
                 if (circleShape.Width > 2 && circleShape.Height > 2)
-                    AddAnnotation(new CircleShapeAnnotation(circleShape, _toolColor, GetStrokeWidth("circleShape"), IsShapeFillModifierDown));
-                Invalidate(InflateForRepaint(circleShape, GetStrokePaintPad(GetStrokeWidth("circleShape"))));
+                    AddAnnotation(new CircleShapeAnnotation(circleShape, _toolColor, _fillShapes || IsShapeFillModifierDown));
+                Invalidate(InflateForRepaint(circleShape, GetStrokePaintPad(CurrentStrokeWidth)));
                 break;
             case CaptureMode.Magnifier:
                 // Click already placed it in OnMouseDown, nothing to do on up
@@ -642,19 +564,19 @@ public sealed partial class RegionOverlayForm
                         _currentStroke.Add(start);
                         _currentStroke.Add(constrainedEnd);
                     }
-                    AddAnnotation(new DrawStroke(_currentStroke, _toolColor, GetStrokeWidth("draw")));
-                    Invalidate(InflateForRepaint(BoundsOfPoints(_currentStroke, 6), GetStrokePaintPad(GetStrokeWidth("draw"))));
+                    AddAnnotation(new DrawStroke(_currentStroke, _toolColor));
+                    Invalidate(InflateForRepaint(BoundsOfPoints(_currentStroke, 6), GetStrokePaintPad(CurrentStrokeWidth)));
                 }
                 _currentStroke = null;
                 break;
             case CaptureMode.Line when _isLineDragging:
                 _isLineDragging = false;
-                var lineEnd = e.Location;
+                var lineEnd = Straighten(_lineStart, e.Location);
                 float ldx = lineEnd.X - _lineStart.X;
                 float ldy = lineEnd.Y - _lineStart.Y;
                 if (MathF.Sqrt(ldx * ldx + ldy * ldy) > 5)
-                    AddAnnotation(new LineAnnotation(_lineStart, lineEnd, _toolColor, GetStrokeWidth("line")));
-                Invalidate(InflateForRepaint(RectFromPoints(_lineStart, lineEnd, 1), GetStrokePaintPad(GetStrokeWidth("line"))));
+                    AddAnnotation(new LineAnnotation(_lineStart, lineEnd, _toolColor));
+                Invalidate(InflateForRepaint(RectFromPoints(_lineStart, lineEnd, 1), GetStrokePaintPad(CurrentStrokeWidth)));
                 break;
             case CaptureMode.Ruler when _isRulerDragging:
                 _isRulerDragging = false;
@@ -668,28 +590,33 @@ public sealed partial class RegionOverlayForm
                 break;
             case CaptureMode.Arrow when _isArrowDragging:
                 _isArrowDragging = false;
-                var end = e.Location;
+                var end = Straighten(_arrowStart, e.Location);
                 float dx = end.X - _arrowStart.X;
                 float dy = end.Y - _arrowStart.Y;
                 if (MathF.Sqrt(dx * dx + dy * dy) > 5)
-                    AddAnnotation(new ArrowAnnotation(_arrowStart, end, _toolColor, GetStrokeWidth("arrow")));
-                Invalidate(InflateForRepaint(RectFromPoints(_arrowStart, end, 1), GetArrowPaintPad(GetStrokeWidth("arrow"))));
+                    AddAnnotation(new ArrowAnnotation(_arrowStart, end, _toolColor));
+                Invalidate(InflateForRepaint(RectFromPoints(_arrowStart, end, 1), GetArrowPaintPad(CurrentStrokeWidth)));
                 break;
             case CaptureMode.CurvedArrow when _isCurvedArrowDragging:
                 _isCurvedArrowDragging = false;
                 if (_currentCurvedArrow is { Count: >= 2 } && GetPathLength(_currentCurvedArrow) > 5f)
                 {
-                    AddAnnotation(new CurvedArrowAnnotation(_currentCurvedArrow, _toolColor, GetStrokeWidth("curvedArrow")));
-                    Invalidate(InflateForRepaint(BoundsOfPoints(_currentCurvedArrow, 10), GetArrowPaintPad(GetStrokeWidth("curvedArrow"))));
+                    AddAnnotation(new CurvedArrowAnnotation(_currentCurvedArrow, _toolColor));
+                    Invalidate(InflateForRepaint(BoundsOfPoints(_currentCurvedArrow, 10), GetArrowPaintPad(CurrentStrokeWidth)));
                 }
                 _currentCurvedArrow = null;
                 break;
-            case CaptureMode.Blur when _isBlurring:
+            case CaptureMode.Blur or CaptureMode.Blackout or CaptureMode.Spotlight when _isBlurring:
                 _isBlurring = false;
                 var blurRect = NormRect(_blurStart, e.Location);
                 if (blurRect.Width > 3 && blurRect.Height > 3)
-                    AddAnnotation(new BlurRect(blurRect));
-                Invalidate(InflateForRepaint(blurRect));
+                    AddAnnotation(_mode switch
+                    {
+                        CaptureMode.Blackout => new BlackoutRect(blurRect),
+                        CaptureMode.Spotlight => new SpotlightAnnotation(blurRect),
+                        _ => new BlurRect(blurRect),
+                    });
+                Invalidate(_mode == CaptureMode.Spotlight ? ClientRectangle : InflateForRepaint(blurRect));
                 break;
             case CaptureMode.Eraser when _isEraserDragging:
                 _isEraserDragging = false;
@@ -703,14 +630,18 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Ocr when _isSelecting:
             case CaptureMode.Scan when _isSelecting:
             case CaptureMode.Sticker when _isSelecting:
-            case CaptureMode.Upscale when _isSelecting:
                 _isSelecting = false;
                 CloseCaptureMagnifier();
+                if (IsEditor)
+                {
+                    CropEditor(_hasDragged ? _selectionRect : Rectangle.Empty);
+                    break;
+                }
+
                 bool isCenter = _mode == CaptureMode.Center;
                 bool isOcr = _mode == CaptureMode.Ocr;
                 bool isScan = _mode == CaptureMode.Scan;
                 bool isSticker = _mode == CaptureMode.Sticker;
-                bool isUpscale = _mode == CaptureMode.Upscale;
                 if (isCenter && _selectionRect.Width > 2 && _selectionRect.Height > 2)
                 {
                     _autoDetectRect = Rectangle.Empty;
@@ -744,8 +675,7 @@ public sealed partial class RegionOverlayForm
                     if (isOcr) OcrRegionSelected?.Invoke(clickRect);
                     else if (isScan) ScanRegionSelected?.Invoke(clickRect);
                     else if (isSticker) StickerRegionSelected?.Invoke(clickRect);
-                    else if (isUpscale) UpscaleRegionSelected?.Invoke(clickRect);
-                    else if (EditSelectionBeforeCapture) EnterRegionEditing(clickRect);
+                    else if (EditSelectionBeforeCapture && !IsEditor) EnterRegionEditing(clickRect);
                     else RegionSelected?.Invoke(clickRect);
                 }
                 else if (_selectionRect.Width > 2 && _selectionRect.Height > 2)
@@ -755,8 +685,7 @@ public sealed partial class RegionOverlayForm
                     if (isOcr) OcrRegionSelected?.Invoke(_selectionRect);
                     else if (isScan) ScanRegionSelected?.Invoke(_selectionRect);
                     else if (isSticker) StickerRegionSelected?.Invoke(_selectionRect);
-                    else if (isUpscale) UpscaleRegionSelected?.Invoke(_selectionRect);
-                    else if (EditSelectionBeforeCapture) EnterRegionEditing(_selectionRect);
+                    else if (EditSelectionBeforeCapture && !IsEditor) EnterRegionEditing(_selectionRect);
                     else RegionSelected?.Invoke(_selectionRect);
                 }
                 else { _hasSelection = false; Invalidate(); QueueToolbarReady(); }
@@ -840,15 +769,22 @@ public sealed partial class RegionOverlayForm
             _emojiPlaceSize = Math.Clamp(_emojiPlaceSize + (e.Delta > 0 ? 4f : -4f), 16f, 128f);
             Invalidate(Rectangle.Union(InflateForRepaint(oldPreview), InflateForRepaint(GetEmojiPreviewRect(_lastCursorPos))));
         }
+        else if (IsEditor && !_isTyping && !_isSelecting && (ModifierKeys & Keys.Control) != 0)
+        {
+            ZoomEditor(e.Delta > 0 ? EditorZoomStep : 1 / EditorZoomStep, e.Location);
+        }
         else if (_mode == CaptureMode.Magnifier)
         {
             // Scroll wheel changes how much of the screen the magnifier enlarges
             AdjustMagnifierSourceSize(e.Delta);
         }
-        else if (!IsPointInOverlayUi(e.Location))
+        else if (!IsPointInOverlayUi(e.Location) && TryAdjustStrokeWidthFromWheel(e.Delta, e.Location))
         {
             // Stroke tools: scroll wheel changes the line width
-            TryAdjustStrokeWidthFromWheel(e.Delta, e.Location);
+        }
+        else if (IsEditor && !_isTyping && !_isSelecting)
+        {
+            ZoomEditor(e.Delta > 0 ? EditorZoomStep : 1 / EditorZoomStep, e.Location);
         }
         base.OnMouseWheel(e);
     }

@@ -81,6 +81,13 @@ public class SettingsServiceTests
         Assert.Equal((0u, 0u), settings.GetToolHotkey("_lastRegion"));
     }
 
+    [Fact]
+    public void CopyWithoutSaving_KeepsScrollLockByItself()
+    {
+        var settings = Deserialize("{\"ToolHotkeys\": {\"_copyOnly\": [0, 145]}}");
+        Assert.Equal((0u, 145u), settings.GetToolHotkey("_copyOnly"));
+    }
+
     [Theory]
     [InlineData("{\"ToastPosition\": 99}")]
     [InlineData("{\"ToastPosition\": -1}")]
@@ -327,12 +334,21 @@ public class SettingsServiceTests
     [Fact]
     public void TryDeserialize_DefaultToastButtons_UseUniqueSlots()
     {
-        // Default DeleteSlot collides with AiRedirectSlot and is reassigned to
-        // BottomInnerRight; Copy retains the available BottomInnerLeft slot.
         var s = Deserialize("{}");
         Assert.Equal(ToastButtonSlot.BottomLeft, s.ToastButtons.AiRedirectSlot);
-        Assert.Equal(ToastButtonSlot.BottomInnerRight, s.ToastButtons.DeleteSlot);
+        Assert.Equal(ToastButtonSlot.TopInnerRight, s.ToastButtons.DeleteSlot);
         Assert.Equal(ToastButtonSlot.BottomInnerLeft, s.ToastButtons.CopySlot);
+        Assert.Equal(ToastButtonSlot.BottomInnerRight, s.ToastButtons.ShareSlot);
+    }
+
+    [Fact]
+    public void TryDeserialize_LayoutFromBeforeShare_KeepsEveryButtonInPlace()
+    {
+        var s = Deserialize("{\"ToastButtons\": {\"CloseSlot\": 3, \"PinSlot\": 0, \"SaveSlot\": 7, \"CopySlot\": 6, \"OfficeSlot\": 2, \"AiRedirectSlot\": 4, \"DeleteSlot\": 5}}").ToastButtons;
+        Assert.Equal(ToastButtonSlot.BottomInnerRight, s.CopySlot);
+        Assert.Equal(ToastButtonSlot.TopInnerRight, s.OfficeSlot);
+        Assert.Equal(ToastButtonSlot.BottomInnerLeft, s.DeleteSlot);
+        Assert.Equal(ToastButtonSlot.TopInnerLeft, s.ShareSlot); // the spot that was left
     }
 
     [Fact]
@@ -342,7 +358,7 @@ public class SettingsServiceTests
         var slots = new[]
         {
             s.ToastButtons.CloseSlot, s.ToastButtons.PinSlot, s.ToastButtons.SaveSlot,
-            s.ToastButtons.CopySlot, s.ToastButtons.OfficeSlot, s.ToastButtons.AiRedirectSlot, s.ToastButtons.DeleteSlot,
+            s.ToastButtons.CopySlot, s.ToastButtons.OfficeSlot, s.ToastButtons.AiRedirectSlot, s.ToastButtons.DeleteSlot, s.ToastButtons.ShareSlot,
         };
         Assert.Equal(slots.Length, slots.Distinct().Count());
         Assert.Equal(ToastButtonSlot.TopRight, s.ToastButtons.CloseSlot); // first claim wins
@@ -386,13 +402,14 @@ public class SettingsServiceTests
     }
 
     [Fact]
-    public void IntroduceNewTools_AddsCutOutOnceToCustomizedToolLists()
+    public void IntroduceNewTools_AddsEachToolOnceToCustomizedToolLists()
     {
         var settings = new AppSettings { EnabledTools = new() { "rect", "arrow" } };
 
         SettingsService.IntroduceNewTools(settings);
         Assert.Contains("cutout", settings.EnabledTools!);
-        Assert.True(settings.CutOutToolIntroduced);
+        Assert.Contains("blackout", settings.EnabledTools!);
+        Assert.True(settings.CutOutToolIntroduced && settings.BlackoutToolIntroduced);
 
         // A user who later turns it off keeps it off.
         settings.EnabledTools!.Remove("cutout");

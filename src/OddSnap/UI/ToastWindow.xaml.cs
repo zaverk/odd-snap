@@ -23,6 +23,7 @@ public partial class ToastWindow : Window
     private const int CopyFeedbackDurationMs = 1400;
     private readonly DispatcherTimer _timer;
     private ToastSpec _spec;
+    private const double ShortDismissTravel = 40;
     private bool _isDismissing;
     private bool _isHovered;
     private bool _isFading;
@@ -49,6 +50,7 @@ public partial class ToastWindow : Window
     private static bool _isReflowingStack;
     private static OddSnap.Models.ToastPosition _position = OddSnap.Models.ToastPosition.Right;
     private static double _durationSeconds = 2.5;
+    private double ToastDuration => _spec.Action is null ? _durationSeconds : Math.Max(10, _durationSeconds);
     private static bool _fadeOutEnabled;
     private static double _fadeOutSeconds = 1.0;
     private static bool _closePreviewAfterCopy;
@@ -76,7 +78,7 @@ public partial class ToastWindow : Window
     private const int PreviewButtonSafeHeight = 100;
     private const double PreviewMaxUpscale = 2.0;
 
-    internal static (int Width, int Height, bool Framed) ComputeImageOnlyPreviewLayout(int sourceWidth, int sourceHeight)
+    internal static (int Width, int Height, bool Framed) ComputeImageOnlyPreviewLayout(int sourceWidth, int sourceHeight, int buttonWidth = PreviewButtonSafeWidth)
     {
         int safeWidth = Math.Max(1, sourceWidth);
         int safeHeight = Math.Max(1, sourceHeight);
@@ -112,9 +114,9 @@ public partial class ToastWindow : Window
         height = Math.Clamp(height, 1, PreviewMaxHeight);
 
         bool framed = false;
-        if (width < PreviewButtonSafeWidth)
+        if (width < buttonWidth)
         {
-            width = PreviewButtonSafeWidth;
+            width = buttonWidth;
             framed = true;
         }
 
@@ -183,7 +185,7 @@ public partial class ToastWindow : Window
                 DismissAnimated();
                 return;
             }
-            RestartVisibleTimer(Math.Max(0.1, ProgressScale.ScaleX * _durationSeconds));
+            RestartVisibleTimer(Math.Max(0.1, ProgressScale.ScaleX * ToastDuration));
         };
         MouseLeftButtonDown += OnMouseLeftButtonDown;
         MouseMove += OnMouseMove;
@@ -233,7 +235,19 @@ public partial class ToastWindow : Window
         InlinePreviewHost.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SubtleFillColorSecondaryBrush");
         InlinePreviewHost.BorderBrush = System.Windows.Media.Brushes.Transparent;
         InlinePreviewHost.BorderThickness = new Thickness(0);
-        ProgressBar.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "ControlStrongFillColorDefaultBrush");
+    }
+
+    /// <summary>Errors and warnings keep the normal surface and add the Windows status icon and color.</summary>
+    private void ApplySeverity(ToastSpec spec)
+    {
+        bool hasSeverity = spec.IsWarning || spec.IsError;
+        var brush = spec.IsWarning ? "SystemFillColorCautionBrush"
+            : spec.IsError ? "SystemFillColorCriticalBrush"
+            : "AccentFillColorDefaultBrush";
+        SeverityIcon.Visibility = hasSeverity ? Visibility.Visible : Visibility.Collapsed;
+        SeverityIcon.Text = spec.IsWarning ? "\uE7BA" : "\uEB90";
+        SeverityIcon.SetResourceReference(System.Windows.Controls.TextBlock.ForegroundProperty, brush);
+        ProgressBar.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, brush);
     }
 
     internal bool TryUpdateInPlace(ToastSpec spec)
@@ -263,7 +277,7 @@ public partial class ToastWindow : Window
             AnimateOverlayButtons(1, _isPinned ? 1 : 1);
 
         if (!_isPinned && !_isHovered)
-            RestartVisibleTimer(_durationSeconds);
+            RestartVisibleTimer(ToastDuration);
 
         return true;
     }
@@ -273,6 +287,7 @@ public partial class ToastWindow : Window
         return IsTextOnlyToast(current)
             && IsTextOnlyToast(next)
             && current.IsError == next.IsError
+            && current.IsWarning == next.IsWarning
             && current.TransparentShell == next.TransparentShell
             && current.ShowOverlayButtons == next.ShowOverlayButtons;
     }
@@ -299,7 +314,7 @@ public partial class ToastWindow : Window
         _isPinned = false;
         ConfigureShell();
         ProgressBar.Visibility = Visibility.Visible;
-        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "pin", active: false);
+        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "keepOpen", active: false);
 
         _savedFilePath = spec.FilePath;
 
@@ -361,13 +376,11 @@ public partial class ToastWindow : Window
 
         QueueToastDragTempWarmup();
 
-        if (spec.IsError)
-        {
-            // Windows 11 critical InfoBar colors.
-            Root.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SystemFillColorCriticalBackgroundBrush");
+        ToastActionButton.Content = LocalizationService.Translate(spec.ClickActionLabel ?? "");
+        ToastActionButton.Visibility = spec.Action is null ? Visibility.Collapsed : Visibility.Visible;
+        ApplySeverity(spec);
+        if (spec.IsWarning || spec.IsError)
             ApplyStrokeFreeShell();
-            ProgressBar.SetResourceReference(System.Windows.Controls.Border.BackgroundProperty, "SystemFillColorCriticalBrush");
-        }
         else if (spec.PreviewBitmap is not null)
         {
             ApplyStrokeFreeShell();
@@ -397,7 +410,8 @@ public partial class ToastWindow : Window
         var previewStretch = spec.PreviewStretch;
         if (imageOnly)
         {
-            var imageOnlyLayout = ComputeImageOnlyPreviewLayout(preview.Width, preview.Height);
+            var imageOnlyLayout = ComputeImageOnlyPreviewLayout(preview.Width, preview.Height,
+                Math.Max(PreviewButtonSafeWidth, Helpers.ToastButtonLayout.GetRowWidth(_buttonLayout)));
             fallbackFramed = imageOnlyLayout.Framed;
             toastW = imageOnlyLayout.Width;
             toastH = imageOnlyLayout.Height;
@@ -482,33 +496,32 @@ public partial class ToastWindow : Window
         }
     }
 
-    private static readonly System.Drawing.Color IconWhite = System.Drawing.Color.FromArgb(230, 255, 255, 255);
+    private (System.Windows.Controls.Border Button, System.Windows.Controls.Image Icon, Helpers.ToastButtonKind Kind)[] OverlayButtons =>
+    [
+        (CloseBtn, CloseIcon, Helpers.ToastButtonKind.Close),
+        (PinBtn, PinIcon, Helpers.ToastButtonKind.Pin),
+        (SaveBtn, SaveIcon, Helpers.ToastButtonKind.Save),
+        (CopyBtn, CopyIcon, Helpers.ToastButtonKind.Copy),
+        (ShareBtn, ShareIcon, Helpers.ToastButtonKind.Share),
+        (EditBtn, EditIcon, Helpers.ToastButtonKind.Edit),
+        (FloatBtn, FloatIcon, Helpers.ToastButtonKind.Float),
+        (OfficeBtn, OfficeIcon, Helpers.ToastButtonKind.Office),
+        (AiRedirectBtn, AiRedirectIcon, Helpers.ToastButtonKind.AiRedirect),
+        (DeleteBtn, DeleteIcon, Helpers.ToastButtonKind.Delete),
+        .. _extraButtons,
+    ];
 
     private void LoadOverlayIcons()
     {
-        CloseIcon.Source = FluentIcons.RenderWpf("close", IconWhite, 20);
-        PinIcon.Source = FluentIcons.RenderWpf("pin", IconWhite, 20);
-        SaveIcon.Source = FluentIcons.RenderWpf("download", IconWhite, 20);
-        CopyIcon.Source = FluentIcons.RenderWpf("copy", IconWhite, 20);
-        OfficeIcon.Source = FluentIcons.RenderWpf("arrow", IconWhite, 20);
-        AiRedirectIcon.Source = ToolIcons.RenderAiRedirectWpf(System.Drawing.Color.FromArgb(230, 255, 255, 255), 20);
-        DeleteIcon.Source = FluentIcons.RenderWpf("trash", IconWhite, 20);
-        ApplyToastOverlayButtonVisual(CloseBtn, CloseIcon, "close", active: false);
-        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "pin", active: false);
-        ApplyToastOverlayButtonVisual(SaveBtn, SaveIcon, "download", active: false);
-        ApplyToastOverlayButtonVisual(CopyBtn, CopyIcon, "copy", active: false);
-        ApplyToastOverlayButtonVisual(OfficeBtn, OfficeIcon, "arrow", active: false);
-        ApplyAiRedirectOverlayButtonVisual(AiRedirectBtn, AiRedirectIcon, active: false);
-        ApplyToastOverlayButtonVisual(DeleteBtn, DeleteIcon, "trash", active: false);
-        ApplyTextCloseVisual(active: false);
+        CreateExtraButtons();
+        foreach (var (button, icon, kind) in OverlayButtons)
+        {
+            var iconId = Helpers.ToastButtonLayout.GetIcon(kind);
+            ApplyToastOverlayButtonVisual(button, icon, iconId, active: false);
+            HookOverlayHover(button, icon, iconId);
+        }
 
-        HookOverlayHover(CloseBtn, CloseIcon, "close");
-        HookOverlayHover(PinBtn, PinIcon, "pin");
-        HookOverlayHover(SaveBtn, SaveIcon, "download");
-        HookOverlayHover(CopyBtn, CopyIcon, "copy");
-        HookOverlayHover(OfficeBtn, OfficeIcon, "arrow");
-        HookAiRedirectHover(AiRedirectBtn, AiRedirectIcon);
-        HookOverlayHover(DeleteBtn, DeleteIcon, "trash");
+        ApplyTextCloseVisual(active: false);
         TextCloseBtn.MouseEnter += (_, _) => ApplyTextCloseVisual(active: true);
         TextCloseBtn.MouseLeave += (_, _) => ApplyTextCloseVisual(active: false);
     }
@@ -530,12 +543,12 @@ public partial class ToastWindow : Window
     {
         btn.MouseEnter += (_, _) =>
         {
-            if ((iconId == "pin" && _isPinned) || (ReferenceEquals(btn, CopyBtn) && _copyFeedbackTimer.IsEnabled)) return;
+            if ((iconId == "keepOpen" && _isPinned) || (ReferenceEquals(btn, CopyBtn) && _copyFeedbackTimer.IsEnabled)) return;
             ApplyToastOverlayButtonVisual(btn, icon, iconId, active: true);
         };
         btn.MouseLeave += (_, _) =>
         {
-            if ((iconId == "pin" && _isPinned) || (ReferenceEquals(btn, CopyBtn) && _copyFeedbackTimer.IsEnabled)) return;
+            if ((iconId == "keepOpen" && _isPinned) || (ReferenceEquals(btn, CopyBtn) && _copyFeedbackTimer.IsEnabled)) return;
             ApplyToastOverlayButtonVisual(btn, icon, iconId, active: false);
         };
     }
@@ -543,11 +556,12 @@ public partial class ToastWindow : Window
     private static void ApplyToastOverlayButtonVisual(System.Windows.Controls.Border btn, System.Windows.Controls.Image icon, string iconId, bool active)
     {
         ApplyOverlayButtonSurface(btn, active);
-        var iconColor = Theme.IsDark
-            ? System.Drawing.Color.FromArgb(255, 255, 255, 255)
-            : System.Drawing.Color.FromArgb(255, 24, 24, 24);
-        icon.Source = FluentIcons.RenderWpf(iconId, iconColor, 22, active);
+        icon.Source = FluentIcons.RenderWpf(iconId, OverlayIconColor, 22, active);
     }
+
+    private static System.Drawing.Color OverlayIconColor => Theme.IsDark
+        ? System.Drawing.Color.FromArgb(255, 255, 255, 255)
+        : System.Drawing.Color.FromArgb(255, 24, 24, 24);
 
     // Windows 11 control over an image: opaque surface, control stroke, lighter on hover.
     private static void ApplyOverlayButtonSurface(System.Windows.Controls.Border btn, bool active)
@@ -564,6 +578,9 @@ public partial class ToastWindow : Window
         PinBtn.MouseLeftButtonDown -= PinBtn_MouseLeftButtonDown;
         SaveBtn.MouseLeftButtonDown -= SaveBtn_MouseLeftButtonDown;
         CopyBtn.MouseLeftButtonDown -= CopyBtn_MouseLeftButtonDown;
+        ShareBtn.MouseLeftButtonDown -= ShareBtn_MouseLeftButtonDown;
+        EditBtn.MouseLeftButtonDown -= EditBtn_MouseLeftButtonDown;
+        FloatBtn.MouseLeftButtonDown -= FloatBtn_MouseLeftButtonDown;
         OfficeBtn.MouseLeftButtonDown -= OfficeBtn_MouseLeftButtonDown;
         AiRedirectBtn.MouseLeftButtonDown -= AiRedirectBtn_MouseLeftButtonDown;
         DeleteBtn.MouseLeftButtonDown -= DeleteBtn_MouseLeftButtonDown;
@@ -579,6 +596,9 @@ public partial class ToastWindow : Window
         PinBtn.MouseLeftButtonDown += PinBtn_MouseLeftButtonDown;
         SaveBtn.MouseLeftButtonDown += SaveBtn_MouseLeftButtonDown;
         CopyBtn.MouseLeftButtonDown += CopyBtn_MouseLeftButtonDown;
+        ShareBtn.MouseLeftButtonDown += ShareBtn_MouseLeftButtonDown;
+        EditBtn.MouseLeftButtonDown += EditBtn_MouseLeftButtonDown;
+        FloatBtn.MouseLeftButtonDown += FloatBtn_MouseLeftButtonDown;
         OfficeBtn.MouseLeftButtonDown += OfficeBtn_MouseLeftButtonDown;
         AiRedirectBtn.MouseLeftButtonDown += AiRedirectBtn_MouseLeftButtonDown;
         DeleteBtn.MouseLeftButtonDown += DeleteBtn_MouseLeftButtonDown;
@@ -586,13 +606,8 @@ public partial class ToastWindow : Window
 
     internal void RefreshOverlayButtonLayout()
     {
-        ApplyOverlayButton(CloseBtn, Helpers.ToastButtonKind.Close);
-        ApplyOverlayButton(PinBtn, Helpers.ToastButtonKind.Pin);
-        ApplyOverlayButton(SaveBtn, Helpers.ToastButtonKind.Save);
-        ApplyOverlayButton(CopyBtn, Helpers.ToastButtonKind.Copy);
-        ApplyOverlayButton(OfficeBtn, Helpers.ToastButtonKind.Office);
-        ApplyOverlayButton(AiRedirectBtn, Helpers.ToastButtonKind.AiRedirect);
-        ApplyOverlayButton(DeleteBtn, Helpers.ToastButtonKind.Delete);
+        foreach (var (button, _, kind) in OverlayButtons)
+            ApplyOverlayButton(button, kind);
 
         // Every text-only toast gets an X — Scan/Error/Color/Standard alike.
         bool textCloseVisible = _previewBitmap is null &&
@@ -611,7 +626,10 @@ public partial class ToastWindow : Window
                        _spec.ShowOverlayButtons &&
                        Helpers.ToastButtonLayout.IsVisible(_buttonLayout, kind) &&
                        (kind != Helpers.ToastButtonKind.AiRedirect || CanShowAiRedirectButton()) &&
-                       (kind != Helpers.ToastButtonKind.Delete || HasSavedFileOnDisk());
+                       (kind != Helpers.ToastButtonKind.Float || !IsRecordingFile(_savedFilePath)) &&
+                       (kind != Helpers.ToastButtonKind.Share || ShareService.IsSupported) &&
+                       (kind != Helpers.ToastButtonKind.Delete || HasSavedFileOnDisk()) &&
+                       CanUseExtraButton(kind);
 
         button.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
         if (!visible)
@@ -656,12 +674,22 @@ public partial class ToastWindow : Window
         {
             Helpers.ToastButtonKind.Close => ("Close preview", "Close this preview."),
             Helpers.ToastButtonKind.Pin => _isPinned
-                ? ("Unpin preview", "Allow this preview to dismiss automatically.")
-                : ("Pin preview", "Keep this preview open."),
+                ? ("Let it close", "Let this preview close by itself again.")
+                : ("Keep open", "Keep this preview in its corner until you close it."),
             Helpers.ToastButtonKind.Save => _isSavingPreview
                 ? ("Saving preview", "Save is already running.")
                 : ("Save preview", "Save this preview image."),
             Helpers.ToastButtonKind.Copy => ("Copy image", "Copy this preview image to the clipboard."),
+            Helpers.ToastButtonKind.Edit when IsRecordingFile(_savedFilePath) => ("Edit", "Cut this recording, change its speed, or add captions."),
+            Helpers.ToastButtonKind.Edit => ("Edit", "Draw on this capture or crop it."),
+            Helpers.ToastButtonKind.Float => ("Pin on top", "Float this capture above other windows. Drag to move it, scroll to resize it."),
+            Helpers.ToastButtonKind.Upload => ("Upload", "Upload this capture and copy its link."),
+            Helpers.ToastButtonKind.Folder => ("Show in folder", "Show this file in File Explorer."),
+            Helpers.ToastButtonKind.CopyText => ("Copy text", "Copy the text in this capture."),
+            Helpers.ToastButtonKind.Print => ("Print", "Print this capture."),
+            Helpers.ToastButtonKind.Smaller => ("Make smaller", "Save a copy that fits into the size you choose."),
+            Helpers.ToastButtonKind.CopyPath => ("Copy file path", "Copy where this file is saved."),
+            Helpers.ToastButtonKind.Share => ("Share", "Share this capture with a person or another app."),
             Helpers.ToastButtonKind.Office => _isRunningOfficeAction
                 ? ("Office action running", "Open with or Office export is already running.")
                 : ("Open with or send to Office", "Open this preview with another app or send it to Office."),
@@ -685,6 +713,13 @@ public partial class ToastWindow : Window
         element.ToolTip = helpText;
         AutomationProperties.SetName(element, name);
         AutomationProperties.SetHelpText(element, helpText);
+    }
+
+    private void ToastActionButton_Click(object sender, RoutedEventArgs e)
+    {
+        var action = _spec.Action;
+        Close();
+        action?.Invoke();
     }
 
     private void CloseBtn_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
@@ -798,7 +833,7 @@ public partial class ToastWindow : Window
             ? ("Copied", "Image copied to clipboard.", "check")
             : ("Copy failed", "Could not copy the image. Try again.", "warning");
         SetToastElementAccessibility(CopyBtn, name, helpText);
-        CopyIcon.Source = FluentIcons.RenderWpf(iconId, IconWhite, 22, active: succeeded);
+        CopyIcon.Source = FluentIcons.RenderWpf(iconId, OverlayIconColor, 22, active: succeeded);
         ApplyOverlayButtonSurface(CopyBtn, active: true);
         _copyFeedbackTimer.Start();
     }
@@ -840,10 +875,20 @@ public partial class ToastWindow : Window
             ApplyPinnedState(true);
             RegionOverlayForm.CloseTransientUi();
 
+            // A recording is copied as it is: its preview is only a picture of the first frame.
+            var recordingPath = IsRecordingFile(_savedFilePath) ? _savedFilePath : null;
+            if (recordingPath is not null && !File.Exists(recordingPath))
+            {
+                ShowSavedFileMissingError(recordingPath);
+                return;
+            }
+
+            var (filter, filterIndex) = GetSaveDialogFilter(_savedFilePath);
             var dlg = new Microsoft.Win32.SaveFileDialog
             {
                 FileName = _savedFilePath != null ? Path.GetFileName(_savedFilePath) : "screenshot.png",
-                Filter = "PNG|*.png|JPEG|*.jpg|BMP|*.bmp"
+                Filter = filter,
+                FilterIndex = filterIndex
             };
             if (dlg.ShowDialog(this) != true)
             {
@@ -852,18 +897,25 @@ public partial class ToastWindow : Window
                 return;
             }
 
-            var format = dlg.FilterIndex switch
-            {
-                2 => Models.CaptureImageFormat.Jpeg,
-                3 => Models.CaptureImageFormat.Bmp,
-                _ => Models.CaptureImageFormat.Png
-            };
-
             try
             {
                 var outputPath = dlg.FileName;
-                using var previewToSave = new Bitmap(_previewBitmap);
-                await Task.Run(() => CaptureOutputService.SaveBitmap(previewToSave, outputPath, format, jpegQuality: 92));
+                if (recordingPath is not null)
+                {
+                    if (!string.Equals(Path.GetFullPath(recordingPath), Path.GetFullPath(outputPath), StringComparison.OrdinalIgnoreCase))
+                        await Task.Run(() => File.Copy(recordingPath, outputPath, overwrite: true));
+                }
+                else
+                {
+                    var format = dlg.FilterIndex switch
+                    {
+                        2 => Models.CaptureImageFormat.Jpeg,
+                        3 => Models.CaptureImageFormat.Bmp,
+                        _ => Models.CaptureImageFormat.Png
+                    };
+                    using var previewToSave = new Bitmap(_previewBitmap);
+                    await Task.Run(() => CaptureOutputService.SaveBitmap(previewToSave, outputPath, format, jpegQuality: 92));
+                }
                 if (_isClosed)
                     return;
 
@@ -891,11 +943,24 @@ public partial class ToastWindow : Window
         }
     }
 
+    internal static bool IsRecordingFile(string? path)
+        => Path.GetExtension(path)?.ToLowerInvariant() is ".mp4" or ".webm" or ".mkv" or ".gif";
+
+    /// <summary>The file types offered when saving, starting on the type the capture already has.</summary>
+    internal static (string Filter, int FilterIndex) GetSaveDialogFilter(string? path)
+    {
+        var extension = Path.GetExtension(path)?.ToLowerInvariant();
+        if (IsRecordingFile(path))
+            return ($"{extension![1..].ToUpperInvariant()}|*{extension}", 1);
+
+        return ("PNG|*.png|JPEG|*.jpg;*.jpeg|BMP|*.bmp", extension switch { ".jpg" or ".jpeg" => 2, ".bmp" => 3, _ => 1 });
+    }
+
     private double PauseToastAutoDismiss()
     {
         _timer.Stop();
         var progress = Math.Clamp(ProgressScale.ScaleX, 0, 1);
-        var remaining = GetToastAutoDismissRemainingSeconds(progress, _durationSeconds);
+        var remaining = GetToastAutoDismissRemainingSeconds(progress, ToastDuration);
         ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
         ProgressScale.ScaleX = progress;
         return remaining;
@@ -905,7 +970,7 @@ public partial class ToastWindow : Window
     {
         _isPinned = false;
         ProgressBar.Visibility = Visibility.Visible;
-        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "pin", active: false);
+        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "keepOpen", active: false);
         RefreshOverlayButtonAccessibility(PinBtn, Helpers.ToastButtonKind.Pin);
         if (_isHovered)
             return;
@@ -918,6 +983,102 @@ public partial class ToastWindow : Window
 
     private static double GetToastAutoDismissRemainingSeconds(double progressScale, double durationSeconds) =>
         Math.Max(0.1, Math.Clamp(progressScale, 0, 1) * durationSeconds);
+
+    private void FloatBtn_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (CanActivateMouseControl(sender))
+            FloatPreview();
+    }
+
+    private void FloatBtn_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!CanActivateKeyboardControl(sender, e))
+            return;
+
+        e.Handled = true;
+        FloatPreview();
+    }
+
+    private void FloatPreview()
+    {
+        if (System.Windows.Application.Current is not App app || _previewBitmap is null)
+            return;
+
+        if (HasSavedFileOnDisk())
+            app.PinCapture(_savedFilePath!);
+        else
+            app.PinCapture(new Bitmap(_previewBitmap));
+        CloseToast();
+    }
+
+    private void EditBtn_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (CanActivateMouseControl(sender))
+            EditPreview();
+    }
+
+    private void EditBtn_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!CanActivateKeyboardControl(sender, e))
+            return;
+
+        e.Handled = true;
+        EditPreview();
+    }
+
+    private void EditPreview()
+    {
+        if (System.Windows.Application.Current is not App app || _previewBitmap is null)
+            return;
+
+        if (HasSavedFileOnDisk())
+            app.OpenEditor(_savedFilePath!);
+        else
+            app.OpenImageEditor(new Bitmap(_previewBitmap));
+        CloseToast();
+    }
+
+    private void ShareBtn_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        if (CanActivateMouseControl(sender))
+            SharePreview();
+    }
+
+    private void ShareBtn_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!CanActivateKeyboardControl(sender, e))
+            return;
+
+        e.Handled = true;
+        SharePreview();
+    }
+
+    private async void SharePreview()
+    {
+        ShareBtn.IsEnabled = false;
+        try
+        {
+            RegionOverlayForm.CloseTransientUi();
+            var (path, _) = await EnsurePreviewActionFileAsync("oddsnap_share");
+            if (_isClosed)
+                return;
+
+            ShareService.Show(path, PopupWindowHelper.GetCurrentWorkArea());
+        }
+        catch (Exception ex)
+        {
+            AppDiagnostics.LogWarning("toast.share", ex.Message, ex);
+            if (!_isClosed)
+                Show(ToastSpec.Error("Share failed", "Windows could not open sharing. Save or copy the capture instead.", GetExistingSavedFilePathOrNull()));
+        }
+        finally
+        {
+            ShareBtn.IsEnabled = true;
+        }
+    }
 
     private void OfficeBtn_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -1443,21 +1604,6 @@ public partial class ToastWindow : Window
         }
     }
 
-    private void HookAiRedirectHover(System.Windows.Controls.Border btn, System.Windows.Controls.Image icon)
-    {
-        btn.MouseEnter += (_, _) => ApplyAiRedirectOverlayButtonVisual(btn, icon, active: true);
-        btn.MouseLeave += (_, _) => ApplyAiRedirectOverlayButtonVisual(btn, icon, active: false);
-    }
-
-    private static void ApplyAiRedirectOverlayButtonVisual(System.Windows.Controls.Border btn, System.Windows.Controls.Image icon, bool active)
-    {
-        ApplyOverlayButtonSurface(btn, active);
-        var iconColor = Theme.IsDark
-            ? System.Drawing.Color.FromArgb(255, 255, 255, 255)
-            : System.Drawing.Color.FromArgb(255, 24, 24, 24);
-        icon.Source = ToolIcons.RenderAiRedirectWpf(iconColor, 22, active);
-    }
-
     private void RefreshInteractiveTooltip(ToastSpec spec)
     {
         ToolTip = null;
@@ -1537,7 +1683,7 @@ public partial class ToastWindow : Window
             _timer.Stop();
             ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
             ProgressBar.Visibility = Visibility.Collapsed;
-            ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "pin", active: true);
+            ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "keepOpen", active: true);
             RefreshOverlayButtonAccessibility(PinBtn, Helpers.ToastButtonKind.Pin);
             PinBtn.Opacity = 1;
             return;
@@ -1547,28 +1693,26 @@ public partial class ToastWindow : Window
         ProgressScale.ScaleX = 1;
         if (_isHovered)
         {
-            ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "pin", active: false);
+            ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "keepOpen", active: false);
             RefreshOverlayButtonAccessibility(PinBtn, Helpers.ToastButtonKind.Pin);
             return;
         }
 
         ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation { To = 0, Duration = Motion.Sec(_durationSeconds) });
-        _timer.Interval = TimeSpan.FromSeconds(_durationSeconds);
+            new DoubleAnimation { To = 0, Duration = Motion.Sec(ToastDuration) });
+        _timer.Interval = TimeSpan.FromSeconds(ToastDuration);
         _timer.Start();
-        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "pin", active: false);
+        ApplyToastOverlayButtonVisual(PinBtn, PinIcon, "keepOpen", active: false);
         RefreshOverlayButtonAccessibility(PinBtn, Helpers.ToastButtonKind.Pin);
     }
 
     private void AnimateOverlayButtons(double targetOpacity, double pinnedOpacity)
     {
-        CloseBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity, 150, Motion.SmoothOut));
-        SaveBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity, 150, Motion.SmoothOut));
-        CopyBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity, 150, Motion.SmoothOut));
-        OfficeBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity, 150, Motion.SmoothOut));
-        AiRedirectBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity, 150, Motion.SmoothOut));
-        DeleteBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity, 150, Motion.SmoothOut));
-        PinBtn.BeginAnimation(OpacityProperty, Motion.To(targetOpacity == 0 ? pinnedOpacity : targetOpacity, 150, Motion.SmoothOut));
+        foreach (var (button, _, kind) in OverlayButtons)
+        {
+            bool keepPin = kind == Helpers.ToastButtonKind.Pin && targetOpacity == 0;
+            button.BeginAnimation(OpacityProperty, Motion.To(keepPin ? pinnedOpacity : targetOpacity, 150, Motion.SmoothOut));
+        }
     }
 
     private void UpdateRootClip()
@@ -1649,7 +1793,11 @@ public partial class ToastWindow : Window
                 return;
             }
 
-            DismissAnimated();
+            // One that should stay open can be dragged into several apps.
+            if (_isPinned)
+                EndDragFeedback(cancelled: true);
+            else
+                DismissAnimated();
         }
         catch (Exception ex)
         {
@@ -1828,13 +1976,7 @@ public partial class ToastWindow : Window
     }
 
     private bool IsToastOverlayButtonSource(DependencyObject? source) =>
-        IsChildOf(source, CloseBtn) ||
-        IsChildOf(source, CopyBtn) ||
-        IsChildOf(source, PinBtn) ||
-        IsChildOf(source, SaveBtn) ||
-        IsChildOf(source, OfficeBtn) ||
-        IsChildOf(source, AiRedirectBtn) ||
-        IsChildOf(source, DeleteBtn) ||
+        OverlayButtons.Any(overlay => IsChildOf(source, overlay.Button)) ||
         IsChildOf(source, TextCloseBtn);
 
     private string? GetDragFilePath()
@@ -2037,7 +2179,7 @@ public partial class ToastWindow : Window
                 ApplyPlacement(animateEntry: true, subtleEntry: false);
 
                 if (!_isPinned)
-                    RestartVisibleTimer(_durationSeconds);
+                    RestartVisibleTimer(ToastDuration);
             }, DispatcherPriority.Render, "toast.entry-frame-post");
         };
         _entryRenderingHandler = rendered;
@@ -2091,6 +2233,7 @@ public partial class ToastWindow : Window
         AiRedirectBtn.IsEnabled = true;
         DeleteBtn.IsEnabled = true;
         OfficeBtn.IsEnabled = true;
+        ShareBtn.IsEnabled = true;
         RefreshOverlayButtonLayout();
         StopDismissAnimationTimer();
         BeginAnimation(LeftProperty, null);
@@ -2173,7 +2316,7 @@ public partial class ToastWindow : Window
     private void ApplyStackPlacement(double offset)
     {
         _stackOffset = Math.Max(0, offset);
-        if (_isClosed || !IsLoaded)
+        if (_isClosed || !IsLoaded || _isDismissing)
             return;
 
         EnsurePlacementContext();
@@ -2215,7 +2358,7 @@ public partial class ToastWindow : Window
         _timer.Stop();
         _timer.Interval = TimeSpan.FromSeconds(seconds);
         ProgressBar.Visibility = Visibility.Visible;
-        ProgressScale.ScaleX = Math.Clamp(seconds / _durationSeconds, 0, 1);
+        ProgressScale.ScaleX = Math.Clamp(seconds / ToastDuration, 0, 1);
         ProgressScale.BeginAnimation(ScaleTransform.ScaleXProperty,
             new DoubleAnimation { To = 0, Duration = Motion.Sec(seconds) });
         _timer.Start();
@@ -2234,11 +2377,7 @@ public partial class ToastWindow : Window
         BeginAnimation(OpacityProperty, null);
         SlideTransform.BeginAnimation(TranslateTransform.XProperty, null);
         SlideTransform.BeginAnimation(TranslateTransform.YProperty, null);
-        Opacity = 1;
-        Root.Opacity = 1;
-        OuterShell.Opacity = 1;
-        SlideTransform.X = 0;
-        SlideTransform.Y = 0;
+        ApplyPlacement(animateEntry: false, subtleEntry: false); // back to its spot
     }
 
     private void FadeAway()
@@ -2265,7 +2404,7 @@ public partial class ToastWindow : Window
         _closeAfterOpacityAnimation = true;
         ProgressBar.Visibility = Visibility.Collapsed;
 
-        var dur = Motion.Ms(240);
+        var dur = Motion.Ms(150);
         var (dismissOffsetX, dismissOffsetY) = GetDismissOffset();
         StartDismissAnimation(dur, slide: true, dismissOffsetX, dismissOffsetY);
     }
@@ -2285,54 +2424,50 @@ public partial class ToastWindow : Window
         SlideTransform.X = 0;
         SlideTransform.Y = 0;
         var dismissToken = _dismissAnimationToken;
-        IEasingFunction ease = slide
-            ? Motion.SmoothOut
-            : Motion.SmoothInOut;
+        var (travelX, travelY) = slide
+            ? ComputeDismissTravel(ActualWidth, ActualHeight, offsetX, offsetY)
+            : (0, 0);
 
-        var fadeAnimation = new DoubleAnimation
-        {
-            From = 1,
-            To = 0,
-            Duration = duration,
-            EasingFunction = ease,
-            FillBehavior = FillBehavior.HoldEnd
-        };
-        fadeAnimation.Completed += (_, _) =>
-        {
-            if (dismissToken != _dismissAnimationToken)
-                return;
+        // Leaving the screen needs no fade. With another screen or another preview in the way it would
+        // slide across that, so move a little and fade instead.
+        bool leavesScreen = slide && IsWayOutClear(travelX, travelY);
+        if (slide && !leavesScreen)
+            (travelX, travelY) = (Math.Sign(travelX) * ShortDismissTravel, Math.Sign(travelY) * ShortDismissTravel);
 
-            if (_closeAfterOpacityAnimation)
-                TryForceClose();
-        };
-        if (slide)
-        {
-            var (travelX, travelY) = ComputeDismissTravel(ActualWidth, ActualHeight, offsetX, offsetY);
-            if (travelX != 0)
-            {
-                SlideTransform.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation
-                {
-                    To = travelX,
-                    Duration = duration,
-                    EasingFunction = ease,
-                    FillBehavior = FillBehavior.HoldEnd
-                });
-            }
+        // Everything moves and fades as one window. Animating only the content would leave its empty panel behind.
+        if (travelX != 0)
+            BeginAnimation(LeftProperty, CreateDismissAnimation(Left, Left + travelX, duration, slide));
+        if (travelY != 0)
+            BeginAnimation(TopProperty, CreateDismissAnimation(Top, Top + travelY, duration, slide));
+        if (!leavesScreen)
+            BeginAnimation(OpacityProperty, CreateDismissAnimation(1, 0, duration, slide));
 
-            if (travelY != 0)
-            {
-                SlideTransform.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation
-                {
-                    To = travelY,
-                    Duration = duration,
-                    EasingFunction = ease,
-                    FillBehavior = FillBehavior.HoldEnd
-                });
-            }
-        }
-
-        OuterShell.BeginAnimation(UIElement.OpacityProperty, fadeAnimation);
         StartDismissCloseTimer(duration, dismissToken);
+    }
+
+    private static DoubleAnimationUsingKeyFrames CreateDismissAnimation(double from, double to, TimeSpan duration, bool slide)
+    {
+        var animation = new DoubleAnimationUsingKeyFrames { Duration = duration, FillBehavior = FillBehavior.HoldEnd };
+        animation.KeyFrames.Add(new DiscreteDoubleKeyFrame(from, KeyTime.FromTimeSpan(TimeSpan.Zero)));
+        // Things that leave speed up, but start moving right away.
+        animation.KeyFrames.Add(slide
+            ? new SplineDoubleKeyFrame(to, KeyTime.FromTimeSpan(duration), new KeySpline(0.4, 0.1, 1, 0.7))
+            : new EasingDoubleKeyFrame(to, KeyTime.FromTimeSpan(duration), Motion.SmoothInOut));
+        PageTransition.UseScreenRefreshRate(animation);
+        return animation;
+    }
+
+    private bool IsWayOutClear(double travelX, double travelY)
+    {
+        if (travelY != 0 && _stackOffset > 0)
+            return false;
+        if (!User32.GetWindowRect(new WindowInteropHelper(this).Handle, out var rect))
+            return true;
+
+        var dpi = VisualTreeHelper.GetDpi(this);
+        var destination = rect.ToRectangle();
+        destination.Offset((int)(travelX * dpi.DpiScaleX), (int)(travelY * dpi.DpiScaleY));
+        return !System.Windows.Forms.Screen.AllScreens.Any(screen => screen.Bounds.IntersectsWith(destination));
     }
 
     internal static (double X, double Y) ComputeDismissTravel(
@@ -2346,6 +2481,7 @@ public partial class ToastWindow : Window
         return (travelX, travelY);
     }
 
+    /// <summary>Whatever has left the screen has to be closed, or it would invisibly keep its place in the stack.</summary>
     private void StartDismissCloseTimer(TimeSpan duration, int dismissToken)
     {
         StopDismissCloseTimer();
@@ -2353,7 +2489,7 @@ public partial class ToastWindow : Window
         if (duration == TimeSpan.Zero)
         {
             if (dismissToken == _dismissAnimationToken && _closeAfterOpacityAnimation)
-                TryForceClose();
+                TryForceClose(force: true);
             return;
         }
 
@@ -2365,7 +2501,7 @@ public partial class ToastWindow : Window
                 _dismissCloseTimer = null;
 
             if (dismissToken == _dismissAnimationToken && _closeAfterOpacityAnimation)
-                TryForceClose();
+                TryForceClose(force: true);
         };
         _dismissCloseTimer = closeTimer;
         closeTimer.Start();
@@ -2395,6 +2531,9 @@ public partial class ToastWindow : Window
             TryForceClose(force: true);
             return;
         }
+
+        if (_isPinned)
+            return;
 
         if (Dispatcher.CheckAccess())
             DismissAnimated();

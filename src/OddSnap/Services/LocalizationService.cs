@@ -263,7 +263,10 @@ public static class LocalizationService
         }
     }
 
-    public static IReadOnlyList<LocalizationLanguage> Languages => GetAvailableLanguages();
+    // Read once: every text lookup asks for this, and the files only change with an update.
+    private static readonly Lazy<IReadOnlyList<LocalizationLanguage>> AvailableLanguages = new(GetAvailableLanguages);
+
+    public static IReadOnlyList<LocalizationLanguage> Languages => AvailableLanguages.Value;
 
     public static bool HasInterfaceTranslations(string languageCode)
     {
@@ -574,9 +577,28 @@ public static class LocalizationService
         if (root is FrameworkElement element)
             element.Loaded -= OnElementLoaded;
         if (root is FrameworkElement loadedRoot)
+        {
             loadedRoot.Loaded += OnElementLoaded;
+            loadedRoot.Loaded -= OnRootLoaded;
+            if (!loadedRoot.IsLoaded)
+                loadedRoot.Loaded += OnRootLoaded;
+        }
 
         LocalizeTree(root, languageCode);
+    }
+
+    /// <summary>
+    /// Cards, text boxes and lists only create their contents once they are shown, so a window that was
+    /// localized before that needs a second pass. English text is already right.
+    /// </summary>
+    private static void OnRootLoaded(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement root)
+            return;
+
+        root.Loaded -= OnRootLoaded;
+        if (!string.Equals(CurrentLanguageCode, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase))
+            LocalizeTree(root, CurrentLanguageCode);
     }
 
     private static void OnElementLoaded(object sender, RoutedEventArgs e)
@@ -622,7 +644,9 @@ public static class LocalizationService
     /// translated as well. Without this the UI would show English or Chinese
     /// depending on whether the assignment happened before or after the last
     /// <see cref="ApplyTo"/> call — the flicker between translated and untranslated
-    /// labels. Hooks are removed when controls leave the visual tree.
+    /// labels. WPF keeps watched elements alive, so only loaded ones are watched and unloading stops it.
+    /// Anything else, such as a menu that was never opened, would keep its whole window in memory;
+    /// it is translated when it loads instead.
     /// </summary>
     private static void EnsureHooked(DependencyObject element)
     {
@@ -630,6 +654,11 @@ public static class LocalizationService
             return;
 
         if (element.GetValue(LocalizationHookedProperty) is bool hooked && hooked)
+            return;
+
+        frameworkElement.Loaded -= OnElementLoaded;
+        frameworkElement.Loaded += OnElementLoaded;
+        if (!frameworkElement.IsLoaded)
             return;
 
         var ownerType = element.GetType();
@@ -640,8 +669,6 @@ public static class LocalizationService
         if (any)
         {
             element.SetValue(LocalizationHookedProperty, true);
-            frameworkElement.Loaded -= OnElementLoaded;
-            frameworkElement.Loaded += OnElementLoaded;
             frameworkElement.Unloaded -= OnElementUnloaded;
             frameworkElement.Unloaded += OnElementUnloaded;
         }
@@ -945,7 +972,8 @@ public static class LocalizationService
 
     /// <summary>
     /// Returns the English source key for <paramref name="value"/> by looking
-    /// it up in every loaded translation table. If the value is already an
+    /// it up in every translation table used since the app started; text on a
+    /// control cannot be in any other language. If the value is already an
     /// English key (or unknown) it is returned unchanged. Controls that show a
     /// title stored in a custom property use this to remember the authored text
     /// while a language is active.
@@ -968,12 +996,16 @@ public static class LocalizationService
             return trimmed;
         }
 
-        foreach (var language in GetAvailableLanguages())
+        string[] usedLanguages;
+        lock (Gate)
+            usedLanguages = [.. TranslationCache.Keys];
+
+        foreach (var languageCode in usedLanguages)
         {
-            if (string.Equals(language.Code, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(languageCode, DefaultLanguageCode, StringComparison.OrdinalIgnoreCase))
                 continue;
 
-            if (GetReverseIndex(language.Code).TryGetValue(value, out var englishKey))
+            if (GetReverseIndex(languageCode).TryGetValue(value, out var englishKey))
                 return englishKey;
         }
 
@@ -1106,8 +1138,7 @@ public static class LocalizationService
 
         try
         {
-            var json = File.ReadAllText(path);
-            return JsonSerializer.Deserialize<Dictionary<string, string>>(json) ??
+            return JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllBytes(path)) ??
                    new Dictionary<string, string>(StringComparer.Ordinal);
         }
         catch (Exception ex)

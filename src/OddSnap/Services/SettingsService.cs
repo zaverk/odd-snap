@@ -124,12 +124,19 @@ public sealed class SettingsService : IDisposable
     /// </summary>
     internal static void IntroduceNewTools(AppSettings settings)
     {
-        if (settings.CutOutToolIntroduced)
-            return;
+        if (!settings.CutOutToolIntroduced)
+            TurnOn("cutout");
+        if (!settings.BlackoutToolIntroduced)
+            TurnOn("blackout");
+        if (!settings.SpotlightToolIntroduced)
+            TurnOn("spotlight");
+        settings.CutOutToolIntroduced = settings.BlackoutToolIntroduced = settings.SpotlightToolIntroduced = true;
 
-        if (settings.EnabledTools is { } enabled && !enabled.Contains("cutout", StringComparer.OrdinalIgnoreCase))
-            enabled.Add("cutout");
-        settings.CutOutToolIntroduced = true;
+        void TurnOn(string toolId)
+        {
+            if (settings.EnabledTools is { } enabled && !enabled.Contains(toolId, StringComparer.OrdinalIgnoreCase))
+                enabled.Add(toolId);
+        }
     }
 
     public void Save()
@@ -420,7 +427,6 @@ public sealed class SettingsService : IDisposable
         var settings = JsonSerializer.Deserialize<AppSettings>(json, JsonOptions) ?? new AppSettings();
         settings.ImageUploadSettings ??= new UploadSettings();
         settings.StickerUploadSettings ??= new StickerSettings();
-        settings.UpscaleUploadSettings ??= new UpscaleSettings();
         settings.ToastButtons ??= new AppSettings.ToastButtonLayoutSettings();
         settings.OpenWithApps = NormalizeOpenWithApps(settings.OpenWithApps);
         settings.EnabledTools = NormalizeEnabledTools(settings.EnabledTools);
@@ -487,6 +493,7 @@ public sealed class SettingsService : IDisposable
     private static void NormalizeEnums(AppSettings settings)
     {
         settings.AfterCapture = NormalizeEnum(settings.AfterCapture, AfterCaptureAction.PreviewAndCopy);
+        settings.CaptionModel = NormalizeEnum(settings.CaptionModel, CaptionModel.Fast);
         settings.CaptureImageFormat = NormalizeEnum(settings.CaptureImageFormat, CaptureImageFormat.Png);
         settings.LastCaptureMode = NormalizeEnum(settings.LastCaptureMode, CaptureMode.Rectangle);
         settings.DefaultCaptureMode = NormalizeEnum(settings.DefaultCaptureMode, CaptureMode.Rectangle);
@@ -511,11 +518,6 @@ public sealed class SettingsService : IDisposable
         settings.StickerUploadSettings.LocalGpuEngine = NormalizeEnum(settings.StickerUploadSettings.LocalGpuEngine, LocalStickerEngine.BiRefNetLite);
         settings.StickerUploadSettings.LocalExecutionProvider = NormalizeEnum(settings.StickerUploadSettings.LocalExecutionProvider, StickerExecutionProvider.Cpu);
 
-        settings.UpscaleUploadSettings.Provider = NormalizeEnum(settings.UpscaleUploadSettings.Provider, UpscaleProvider.Local);
-        settings.UpscaleUploadSettings.LocalEngine = NormalizeEnum(settings.UpscaleUploadSettings.LocalEngine, LocalUpscaleEngine.SwinIrRealWorld);
-        settings.UpscaleUploadSettings.LocalCpuEngine = NormalizeEnum(settings.UpscaleUploadSettings.LocalCpuEngine, LocalUpscaleEngine.SwinIrRealWorld);
-        settings.UpscaleUploadSettings.LocalGpuEngine = NormalizeEnum(settings.UpscaleUploadSettings.LocalGpuEngine, LocalUpscaleEngine.RealEsrganX4Plus);
-        settings.UpscaleUploadSettings.LocalExecutionProvider = NormalizeEnum(settings.UpscaleUploadSettings.LocalExecutionProvider, UpscaleExecutionProvider.Cpu);
     }
 
     private static void NormalizeCaptureRuntimeSettings(AppSettings settings)
@@ -528,6 +530,8 @@ public sealed class SettingsService : IDisposable
             ? 0
             : Math.Clamp(settings.CaptureMaxLongEdge, 128, 16_384);
         settings.JpegQuality = Math.Clamp(settings.JpegQuality, 1, 100);
+        settings.MaxScreenshotMegabytes = Math.Clamp(settings.MaxScreenshotMegabytes, 0, 10_000);
+        settings.MaxRecordingMegabytes = Math.Clamp(settings.MaxRecordingMegabytes, 0, 10_000);
         settings.GifFps = NormalizeFps(settings.GifFps, defaultValue: 15, min: 5, max: 30);
         settings.RecordingFps = NormalizeFps(settings.RecordingFps, defaultValue: 60, min: 5, max: 60);
         settings.CaptureDelaySeconds = settings.CaptureDelaySeconds switch { 3 or 5 or 10 => settings.CaptureDelaySeconds, _ => 0 };
@@ -574,8 +578,6 @@ public sealed class SettingsService : IDisposable
             settings.ScanHotkeyKey = 0;
         if (HotkeyFormatter.IsUnsafeModifierlessGlobalHotkey(settings.StickerHotkeyModifiers, settings.StickerHotkeyKey))
             settings.StickerHotkeyKey = 0;
-        if (HotkeyFormatter.IsUnsafeModifierlessGlobalHotkey(settings.UpscaleHotkeyModifiers, settings.UpscaleHotkeyKey))
-            settings.UpscaleHotkeyKey = 0;
         if (HotkeyFormatter.IsUnsafeModifierlessGlobalHotkey(settings.CenterHotkeyModifiers, settings.CenterHotkeyKey))
             settings.CenterHotkeyKey = 0;
         if (HotkeyFormatter.IsUnsafeModifierlessGlobalHotkey(settings.FullscreenHotkeyModifiers, settings.FullscreenHotkeyKey))
@@ -619,6 +621,11 @@ public sealed class SettingsService : IDisposable
         settings.AiRedirectSlot = TakeSlot(settings.AiRedirectSlot, ToastButtonSlot.BottomLeft, used);
         settings.DeleteSlot = TakeSlot(settings.DeleteSlot, ToastButtonSlot.BottomInnerRight, used);
         settings.CopySlot = TakeSlot(settings.CopySlot, ToastButtonSlot.BottomInnerLeft, used);
+        // Last, so a layout from before these existed keeps every button where it was.
+        settings.ShareSlot = TakeSlot(settings.ShareSlot, ToastButtonSlot.BottomInnerRight, used);
+        settings.EditSlot = TakeSlot(settings.EditSlot, ToastButtonSlot.BottomCenter, used);
+        settings.FloatSlot = TakeSlot(settings.FloatSlot, ToastButtonSlot.TopCenter, used);
+        ToastButtonLayout.TidyExtras(settings);
     }
 
     private static Dictionary<string, string> NormalizeOpenWithApps(Dictionary<string, string>? apps)

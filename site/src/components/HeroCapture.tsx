@@ -1,4 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { captureBar, closeIcon } from "../data/captureBar";
+import HeroSky from "./HeroSky";
 
 // Animated hero. A fixed stage (3200x1504) is scaled to fit the window; the
 // centred 1920px "core" always stays visible and the wide art fills the sides.
@@ -10,16 +12,18 @@ const OX = (W - CORE) / 2;
 const H = 1504;
 const SKY = 544; // the night-sky band above the landscape
 const SEL = { x0: OX + 300, y0: SKY + 300, x1: OX + 1620, y1: SKY + 800 };
+const TEXT_ROOM = SKY + 210; // leaves a gap above the captured area
 const TITLE_TOP = SKY + 420;
 const TITLE = "OddSnap!";
 const LINE = { x0: OX + 560, x1: OX + 1360, y: SKY + 680 };
 const STAR = { x: OX + 420, y: SKY + 505 };
 const SMILE = { x: OX + 1500, y: SKY + 500 };
-const LOOP = 12200;
+const LOOP = 11900; // the moment everything is gone
+const DIM_ABOVE = 3000; // the dark layer also covers whatever is above the stage
 
 // Timeline (ms)
 const T = {
-  type: [300, 1700],
+  type: [100, 1500], // empty for a tenth of a second, then the first letter
   toStar: [1800, 2400],
   star: 2400,
   toSmile: [2500, 3100],
@@ -53,10 +57,10 @@ const START: P = { x: SEL.x0, y: SEL.y0 };
 const END: P = { x: SEL.x1, y: SEL.y1 };
 const TOAST_CHIP: P = { x: OX + 1880 - 40 - 0.8 * 210, y: H - 40 - 0.8 * 62 };
 
-function Icon({ children }: { children: ReactNode }) {
+function Icon({ path }: { path: string }) {
   return (
-    <svg viewBox="0 0 24 24" className="h-[44px] w-[44px]" fill="none" stroke="#f2f2f2" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-      {children}
+    <svg viewBox="0 0 20 20" className="h-[44px] w-[44px]" fill="#f2f2f2">
+      <path d={path} />
     </svg>
   );
 }
@@ -64,6 +68,7 @@ function Icon({ children }: { children: ReactNode }) {
 export default function HeroCapture({ children }: { children?: ReactNode }) {
   const wrap = useRef<HTMLDivElement>(null);
   const stage = useRef<HTMLDivElement>(null);
+  const content = useRef<HTMLDivElement>(null);
   const chars = useRef<(HTMLSpanElement | null)[]>([]);
   const star = useRef<HTMLSpanElement>(null);
   const smile = useRef<HTMLSpanElement>(null);
@@ -81,20 +86,28 @@ export default function HeroCapture({ children }: { children?: ReactNode }) {
   const toast = useRef<HTMLDivElement>(null);
   const toastBar = useRef<HTMLDivElement>(null);
 
-  // Scale the stage to fit the window like a normal section.
+  // Scale the stage to fit the window like a normal section. The title and buttons
+  // keep their own size, and narrow windows get extra night sky to make room for them.
   useEffect(() => {
     const el = wrap.current;
     const st = stage.current;
-    if (!el || !st) return;
+    const text = content.current;
+    if (!el || !st || !text) return;
     const fit = () => {
-      const header = document.querySelector("header")?.getBoundingClientRect().height ?? 56;
+      const header = document.querySelector("header")?.offsetHeight ?? 48;
       const s = Math.min(el.clientWidth / CORE, Math.max(320, window.innerHeight - header) / H);
-      st.style.transform = `translateX(${(el.clientWidth - W * s) / 2}px) scale(${s})`;
-      el.style.height = `${H * s}px`;
+      const room = TEXT_ROOM * s;
+      const extra = Math.max(0, text.offsetHeight - room);
+      st.style.transform = `translate(${(el.clientWidth - W * s) / 2}px, ${extra}px) scale(${s})`;
+      el.style.height = `${H * s + extra}px`;
+      text.style.width = `${el.clientWidth}px`;
+      text.style.transform = `translateX(-50%) scale(${1 / s})`;
+      text.style.top = `${(Math.max(0, room - text.offsetHeight) / 2 - extra) / s}px`;
     };
     fit();
     const ro = new ResizeObserver(fit);
     ro.observe(el);
+    ro.observe(text);
     window.addEventListener("resize", fit);
     return () => {
       ro.disconnect();
@@ -119,7 +132,7 @@ export default function HeroCapture({ children }: { children?: ReactNode }) {
 
     const textY = TITLE_TOP + 110;
     const textStart = (): P => ({ x: (charEdges[0] ?? OX + 520) - (chars.current[0]?.offsetWidth ?? 0), y: textY });
-    const typed = (t: number) => Math.floor(span(t, T.type) * TITLE.length + 1e-6);
+    const typed = (t: number) => (t < T.type[0] ? 0 : Math.min(TITLE.length, Math.floor(span(t, T.type) * TITLE.length + 1e-6) + 1));
 
     const cursorAt = (t: number): P => {
       // Starts at the text, ready to type; the loop ends by gliding back here.
@@ -180,9 +193,10 @@ export default function HeroCapture({ children }: { children?: ReactNode }) {
       const x0 = SEL.x0, y0 = SEL.y0;
       const x1 = dragging ? Math.max(x0 + 1, c.x) : x0, y1 = dragging ? Math.max(y0 + 1, c.y) : y0;
       if (dim.current) {
+        const top = y0 + DIM_ABOVE, bottom = y1 + DIM_ABOVE;
         dim.current.style.opacity = String(overlay);
         dim.current.style.clipPath = dragging
-          ? `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${x0}px ${y0}px,${x0}px ${y1}px,${x1}px ${y1}px,${x1}px ${y0}px,${x0}px ${y0}px)`
+          ? `polygon(0 0,100% 0,100% 100%,0 100%,0 0,${x0}px ${top}px,${x0}px ${bottom}px,${x1}px ${bottom}px,${x1}px ${top}px,${x0}px ${top}px)`
           : "none";
       }
       if (sel.current) {
@@ -274,7 +288,7 @@ export default function HeroCapture({ children }: { children?: ReactNode }) {
   const base = import.meta.env.BASE_URL + "assets/site/";
   // The site uses a plain sky; the exported README GIF keeps the hills.
   const gif = typeof window !== "undefined" && new URLSearchParams(window.location.search).has("hero-gif");
-  const scene = base + (gif ? "hero-scene-hills.png?v=5" : "hero-sky.png?v=5");
+  const scene = base + (gif ? "hero-scene-hills.png?v=5" : "hero-sky.png?v=6");
   // Thumbnail scale: cover a 248x140 frame with the captured region.
   const kt = Math.max(248 / (SEL.x1 - SEL.x0), 140 / (SEL.y1 - SEL.y0));
   const ui = { fontFamily: '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif' };
@@ -282,11 +296,12 @@ export default function HeroCapture({ children }: { children?: ReactNode }) {
   const emojiFont = '"Segoe UI Emoji","Apple Color Emoji","Noto Color Emoji",sans-serif';
 
   return (
-    <div ref={wrap} className="relative w-full overflow-hidden">
+    <div ref={wrap} className="relative w-full overflow-hidden bg-[#081536]">
       <div ref={stage} className="absolute left-0 top-0 origin-top-left" style={{ width: W, height: H }}>
         <img src={scene} alt="" width={W} height={H} className="absolute inset-0 h-full w-full" fetchPriority="high" />
+        {!gif && <HeroSky />}
 
-        {children}
+        <div ref={content} className={`absolute left-1/2 origin-top ${gif ? "invisible" : ""}`}>{children}</div>
 
         {/* Annotations, drawn live */}
         <div ref={art} aria-hidden="true" className="pointer-events-none absolute inset-0">
@@ -319,25 +334,22 @@ export default function HeroCapture({ children }: { children?: ReactNode }) {
         </div>
 
         {/* Capture overlay */}
-        <div ref={dim} aria-hidden="true" className="pointer-events-none absolute inset-0 bg-black/40 opacity-0" />
+        <div ref={dim} aria-hidden="true" className="pointer-events-none absolute inset-x-0 bottom-0 bg-black/40 opacity-0" style={{ top: -DIM_ABOVE }} />
         <div ref={sel} aria-hidden="true" className="pointer-events-none absolute opacity-0 outline-[5px] outline-dashed outline-white" style={{ outlineOffset: -2 }}>
           <div ref={flash} className="absolute inset-0 bg-white opacity-0" />
         </div>
         <div ref={size} aria-hidden="true" className="pointer-events-none absolute -translate-x-1/2 normal-case rounded-[16px] bg-[#1c1c1c]/95 px-6 py-2 text-[30px] text-white opacity-0" style={ui} />
 
         <div ref={toolbar} aria-hidden="true" className="pointer-events-none absolute left-1/2 flex h-[124px] items-center gap-[6px] rounded-[30px] bg-[#202020] px-[22px] opacity-0 shadow-[0_0_0_1.5px_rgba(255,255,255,.1),0_18px_40px_rgba(0,0,0,.45)]" style={{ top: SEL.y0 - 128, transformOrigin: "50% 0" }}>
-          <span className="grid h-[84px] w-[92px] place-items-center rounded-[18px] bg-[#3a3a3a]"><Icon><path d="M6 2v14a2 2 0 0 0 2 2h14" /><path d="M2 6h14a2 2 0 0 1 2 2v14" /></Icon></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><rect x="7" y="7" width="10" height="10" rx="2" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3" /></Icon></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M12 3c5 0 8.5 3 8.5 7s-3.5 6.5-8.5 6.5S3.5 14 3.5 10 7 3 12 3z" /><path d="M8 16c-1 1.6-.4 3.4 1.4 3.6 1.4.2 2.6-.8 2.6-2.1" /></Icon></span>
-          <span className="mx-[10px] h-[62px] w-[2px] bg-white/15" />
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2" /><path d="M7.5 8.5h9M7.5 12h9M7.5 15.5h6" /></Icon></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M14 21H7a4 4 0 0 1-4-4V7a4 4 0 0 1 4-4h10a4 4 0 0 1 4 4v7z" /><path d="M14 21v-3a4 4 0 0 1 4-4h3" /><path d="M9 9.5v.5M15 9.5v.5" /></Icon></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M3 8V5a2 2 0 0 1 2-2h3M16 3h3a2 2 0 0 1 2 2v3M21 16v3a2 2 0 0 1-2 2h-3M8 21H5a2 2 0 0 1-2-2v-3" /><rect x="8" y="8" width="8" height="8" rx="1.5" /></Icon></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M12 3a9 9 0 0 0 0 18c1.2 0 1.6-.9 1.2-1.8-.6-1.2.2-2.4 1.5-2.4H17a4 4 0 0 0 4-4c0-5-4-9.8-9-9.8z" /><circle cx="7.5" cy="11" r="1" /><circle cx="10.5" cy="7" r="1" /><circle cx="15.5" cy="7.5" r="1" /></Icon></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M4 12h.01M12 12h.01M20 12h.01" strokeWidth="3" /></Icon></span>
-          <span className="mx-[10px] h-[62px] w-[2px] bg-white/15" />
-          <span className="grid h-[84px] w-[92px] place-items-center"><span className="h-[44px] w-[44px] rounded-full bg-[#E81123]" /></span>
-          <span className="grid h-[84px] w-[92px] place-items-center"><Icon><path d="M6 6l12 12M18 6L6 18" /></Icon></span>
+          {captureBar.map((icon, i) =>
+            icon ? (
+              <span key={i} className={`grid h-[84px] w-[84px] place-items-center ${i ? "" : "rounded-[18px] bg-[#3a3a3a]"}`}><Icon path={icon} /></span>
+            ) : (
+              <span key={i} className="mx-[8px] h-[62px] w-[2px] bg-white/15" />
+            ),
+          )}
+          <span className="grid h-[84px] w-[84px] place-items-center"><span className="h-[40px] w-[40px] rounded-full bg-[#E81123]" /></span>
+          <span className="grid h-[84px] w-[84px] place-items-center"><Icon path={closeIcon} /></span>
         </div>
 
         <div

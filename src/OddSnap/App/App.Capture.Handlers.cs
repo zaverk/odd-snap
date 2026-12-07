@@ -12,22 +12,28 @@ namespace OddSnap;
 
 public partial class App
 {
-    private void HandleCaptureResult(Bitmap result, bool useAiRedirect = false, CaptureFinishIntent intent = CaptureFinishIntent.Default)
+    /// <param name="document">The same picture with its drawings apart, to change them later. Owned by this from now on.</param>
+    /// <param name="replace">The file to write to, instead of a new one.</param>
+    /// <param name="copyOnly">Only copy it: no file, history or upload.</param>
+    /// <param name="intent">Ctrl+C copies, Enter uploads and copies the link; Default follows the after-capture settings.</param>
+    private void HandleCaptureResult(Bitmap result, bool useAiRedirect = false, bool addBackdrop = true, DrawingDocument? document = null, string? replace = null, bool copyOnly = false, CaptureFinishIntent intent = CaptureFinishIntent.Default)
     {
         var settings = _settingsService!.Settings;
         var ext = CaptureOutputService.GetExtension(settings.CaptureImageFormat);
-        if (!TryResolveCaptureOutputPath(
+        string? requestedPath = replace;
+        if (replace is null && !copyOnly && !TryResolveCaptureOutputPath(
                 () => $"{Helpers.FileNameTemplate.Format(settings.FileNameTemplate, result.Width, result.Height, _captureForegroundProcessName)}.{ext}",
                 settings.CaptureImageFormat,
                 "Capture error",
                 "OddSnap could not prepare the capture save path. Choose another save folder in Settings and try again.",
-                out var requestedPath))
+                out requestedPath))
         {
+            document?.Dispose();
             result.Dispose();
             return;
         }
 
-        _ = PersistCaptureAsync(result, requestedPath, saveHistory: settings.SaveHistory, isSticker: false, providerName: null)
+        _ = PersistCaptureAsync(result, requestedPath, saveHistory: settings.SaveHistory && !copyOnly, isSticker: false, providerName: null, addBackdrop && !useAiRedirect && settings.AddBackdrop ? settings.Backdrop : null, document, replacing: replace is not null)
             .ContinueWith(task =>
             {
                 if (task.IsFaulted)
@@ -55,7 +61,7 @@ public partial class App
                 // Enter asks for a link; without a usable upload destination the image is copied instead.
                 bool uploadRequested = intent == CaptureFinishIntent.Upload;
                 bool canUploadForLink = uploadRequested && CanUploadForLink(settings, persisted.FilePath);
-                var copyRequested = intent switch
+                var copyRequested = copyOnly || intent switch
                 {
                     CaptureFinishIntent.Copy => true,
                     CaptureFinishIntent.Upload => !canUploadForLink,
@@ -69,12 +75,19 @@ public partial class App
                     ResetCapturing();
                     RememberLastCapture(persisted.FilePath, persisted.HistoryEntry);
 
-                    bool willAiRedirect = intent == CaptureFinishIntent.Default && useAiRedirect && persisted.FilePath != null;
-                    bool willUpload = !willAiRedirect && intent switch
+                    if (persisted.PrivateInfoCheckFailed)
+                    {
+                        ToastWindow.ShowError(
+                            "Private info was not hidden",
+                            "OddSnap could not read the text in this screenshot, so it was not uploaded. Check it before you share it.");
+                    }
+
+                    bool willAiRedirect = intent == CaptureFinishIntent.Default && useAiRedirect && persisted.FilePath != null && !persisted.PrivateInfoCheckFailed;
+                    bool willUpload = !willAiRedirect && !persisted.PrivateInfoCheckFailed && intent switch
                     {
                         CaptureFinishIntent.Upload => canUploadForLink,
                         CaptureFinishIntent.Copy => false,
-                        _ => UploadService.ShouldUploadScreenshot(
+                        _ => !copyOnly && UploadService.ShouldUploadScreenshot(
                             settings,
                             hasFilePath: persisted.FilePath != null,
                             useAiRedirect: useAiRedirect)
@@ -111,7 +124,8 @@ public partial class App
                         }
                     }
 
-                    ShowRecentCapturesAfterCapture();
+                    if (!copyOnly)
+                        ShowRecentCapturesAfterCapture();
                     ScheduleIdleMemoryTrim();
                 }, DispatcherPriority.Normal, "capture.result-complete-post"))
                 {
@@ -134,7 +148,8 @@ public partial class App
         ToastWindow.Show(ToastSpec.Standard("Image copied", body, filePath) with { SuppressSound = true });
     }
 
-    private void HandleStickerResult(Bitmap result, string providerName)
+    /// <param name="document">What it was cut from, to correct it later.</param>
+    private void HandleStickerResult(Bitmap result, string providerName, StickerDocument? document = null)
     {
         var settings = _settingsService!.Settings;
         if (!TryResolveCaptureOutputPath(
@@ -148,7 +163,7 @@ public partial class App
             return;
         }
 
-        _ = PersistCaptureAsync(result, requestedPath, saveHistory: settings.SaveHistory, isSticker: true, providerName: providerName)
+        _ = PersistCaptureAsync(result, requestedPath, saveHistory: settings.SaveHistory, isSticker: true, providerName: providerName, sticker: document)
             .ContinueWith(task =>
             {
                 if (task.IsFaulted)
@@ -199,78 +214,6 @@ public partial class App
                     ShowRecentCapturesAfterCapture();
                     ScheduleIdleMemoryTrim();
                 }, DispatcherPriority.Normal, "capture.sticker-result-complete-post"))
-                {
-                    persisted.Output.Dispose();
-                    ResetCapturingWithoutUiRestore();
-                }
-            }, TaskScheduler.Default);
-    }
-
-    private void HandleUpscaleResult(Bitmap result, string providerName)
-    {
-        var settings = _settingsService!.Settings;
-        if (!TryResolveCaptureOutputPath(
-                () => $"{Helpers.FileNameTemplate.Format(settings.FileNameTemplate, result.Width, result.Height, _captureForegroundProcessName)}_upscale.png",
-                CaptureImageFormat.Png,
-                "Upscale error",
-                "OddSnap could not prepare the upscale save path. Choose another save folder in Settings and try again.",
-                out var requestedPath))
-        {
-            result.Dispose();
-            return;
-        }
-
-        _ = PersistCaptureAsync(result, requestedPath, saveHistory: settings.SaveHistory, isSticker: false, providerName: providerName)
-            .ContinueWith(task =>
-            {
-                if (task.IsFaulted)
-                {
-                    var error = task.Exception?.GetBaseException();
-                    if (!TryPostToAppDispatcher(() =>
-                    {
-                        ResetCapturing();
-                        ShowCaptureProcessingFailed(
-                            "Upscale error",
-                            "OddSnap could not finish the upscale result. Try again, or check Settings -> Upscale.",
-                            error?.Message ?? "Upscale processing failed");
-                        ScheduleIdleMemoryTrim();
-                    }, DispatcherPriority.Normal, "capture.upscale-result-failed-post"))
-                    {
-                        if (error is not null)
-                            AppDiagnostics.LogError("capture.upscale-result-failed", error);
-                        ResetCapturingWithoutUiRestore();
-                    }
-                    return;
-                }
-
-                var persisted = task.Result;
-                var action = NormalizeAfterCaptureAction(settings.AfterCapture);
-                var copyRequested = ShouldCopyAfterCapture(action);
-                var clipboardPayload = PrepareCaptureClipboardPayload(persisted.Output, persisted.FilePath, copyRequested, out var clipboardPrepareError);
-                if (!TryPostToAppDispatcher(() =>
-                {
-                    var copySucceeded = copyRequested && TryCopyCaptureOutputToClipboard(persisted.Output, persisted.FilePath, clipboardPayload, clipboardPrepareError);
-                    ResetCapturing();
-
-                    if (ShouldPreviewAfterCapture(action))
-                    {
-                        ToastWindow.ShowImagePreview(persisted.Output, persisted.FilePath, settings.AutoPinPreviews);
-                    }
-                    else
-                    {
-                        persisted.Output.Dispose();
-                        ToastWindow.Show(copySucceeded ? "Upscale copied" : "Upscale ready");
-                    }
-
-                    if (persisted.FilePath != null && settings.AutoUploadScreenshots
-                        && settings.ImageUploadDestination != UploadDestination.None)
-                    {
-                        _ = UploadFileAsync(persisted.FilePath, "Upscale", persisted.HistoryEntry);
-                    }
-
-                    ShowRecentCapturesAfterCapture();
-                    ScheduleIdleMemoryTrim();
-                }, DispatcherPriority.Normal, "capture.upscale-result-complete-post"))
                 {
                     persisted.Output.Dispose();
                     ResetCapturingWithoutUiRestore();
@@ -341,19 +284,69 @@ public partial class App
         string? requestedPath,
         bool saveHistory,
         bool isSticker,
-        string? providerName)
+        string? providerName,
+        BackdropStyle? backdrop = null,
+        DrawingDocument? document = null,
+        bool replacing = false,
+        StickerDocument? sticker = null)
     {
         var settings = _settingsService!.Settings;
         int maxLongEdge = settings.CaptureMaxLongEdge;
-        var captureFormat = settings.CaptureImageFormat;
+        var captureFormat = replacing ? CaptureOutputService.FormatOf(requestedPath!) ?? settings.CaptureImageFormat : settings.CaptureImageFormat;
+        bool keepDrawings = settings.KeepDrawingsChangeable;
+        long maxBytes = settings.MaxScreenshotMegabytes > 0 && !replacing && !isSticker ? settings.MaxScreenshotMegabytes * 1_000_000L : long.MaxValue;
         int jpegQuality = settings.JpegQuality;
+        var privateKeywords = settings.HidePrivateInfo && !isSticker ? settings.PrivateInfoKeywords : null;
+        bool findPrivateInfo = settings.HidePrivateInfo && settings.FindPrivateInfo && !isSticker;
+        var ocrLanguageTag = settings.OcrLanguageTag;
 
-        return Task.Run(() =>
+        return Task.Run(async () =>
         {
             Bitmap? ownedSource = source;
             Bitmap? output = null;
+            bool privateInfoCheckFailed = false;
             try
             {
+                // First, before the image reaches a file, the history, the clipboard or an upload.
+                if (findPrivateInfo || !string.IsNullOrWhiteSpace(privateKeywords))
+                {
+                    try
+                    {
+                        int hidden = await PrivateInfoHider.HideAsync(ownedSource, privateKeywords, ocrLanguageTag, findPrivateInfo).ConfigureAwait(false);
+                        if (hidden > 0 && document is not null)
+                        {
+                            // What is kept for later must not show it either.
+                            document.Original = null;
+                            await PrivateInfoHider.HideAsync(document.Picture, privateKeywords, ocrLanguageTag, findPrivateInfo).ConfigureAwait(false);
+                            if (document.Backdrop is { } below)
+                                await PrivateInfoHider.HideAsync(below.Picture, privateKeywords, ocrLanguageTag, findPrivateInfo).ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        privateInfoCheckFailed = true;
+                        keepDrawings = false;
+                        AppDiagnostics.LogError("capture.hide-private-info", ex);
+                    }
+                }
+
+                if (backdrop is not null)
+                {
+                    try
+                    {
+                        var onBackdrop = BackdropRenderer.Render(ownedSource, backdrop);
+                        ownedSource.Dispose();
+                        ownedSource = onBackdrop;
+                        if (document is not null)
+                            document = document.WithBackdrop(backdrop, BackdropRenderer.Render(document.Picture, backdrop));
+                    }
+                    catch (Exception ex)
+                    {
+                        // The plain screenshot is better than none.
+                        AppDiagnostics.LogError("capture.backdrop", ex);
+                    }
+                }
+
                 if (maxLongEdge > 0 && Math.Max(ownedSource.Width, ownedSource.Height) > maxLongEdge)
                 {
                     output = CaptureOutputService.PrepareBitmap(ownedSource, maxLongEdge);
@@ -375,12 +368,21 @@ public partial class App
                         throw new InvalidOperationException("Save path must include a directory.");
 
                     Directory.CreateDirectory(directory);
+                    if (replacing)
+                        DrawingStore.Delete(requestedPath);
                     if (isSticker)
                         CaptureOutputService.SaveBitmap(output, requestedPath, CaptureImageFormat.Png, jpegQuality);
                     else
                         CaptureOutputService.SaveBitmap(output, requestedPath, captureFormat, jpegQuality);
 
                     filePath = requestedPath;
+                    if (new FileInfo(requestedPath).Length > maxBytes)
+                    {
+                        var (smaller, extension) = ImageFitter.Fit(output, maxBytes);
+                        File.Delete(requestedPath);
+                        filePath = Helpers.CaptureSavePath.GetAvailablePath(Path.ChangeExtension(requestedPath, extension));
+                        File.WriteAllBytes(filePath, smaller);
+                    }
                 }
 
                 if (historyService != null)
@@ -403,6 +405,33 @@ public partial class App
                     }
                 }
 
+                if (replacing)
+                    SettingsMediaCache.ForgetThumb(filePath!);
+                if (keepDrawings && filePath is not null && sticker is not null)
+                {
+                    try
+                    {
+                        DrawingStore.SaveSticker(filePath, sticker);
+                    }
+                    catch (Exception ex)
+                    {
+                        AppDiagnostics.LogWarning("capture.keep-sticker", ex.Message, ex);
+                    }
+                }
+
+                if (keepDrawings && filePath is not null && document is { } made && (made.Drawings.Length > 0 || made.Backdrop is not null || made.Original is not null))
+                {
+                    try
+                    {
+                        DrawingStore.Save(filePath, made);
+                    }
+                    catch (Exception ex)
+                    {
+                        // The capture itself is fine, it just can't be taken apart again.
+                        AppDiagnostics.LogWarning("capture.keep-drawings", ex.Message, ex);
+                    }
+                }
+
                 if (historyEntry is not null)
                 {
                     try
@@ -418,6 +447,7 @@ public partial class App
                 var result = new PersistedCaptureResult
                 {
                     Output = output,
+                    PrivateInfoCheckFailed = privateInfoCheckFailed,
                     FilePath = filePath,
                     HistoryEntry = historyEntry
                 };
@@ -432,6 +462,7 @@ public partial class App
             finally
             {
                 ownedSource?.Dispose();
+                document?.Dispose();
             }
         });
     }

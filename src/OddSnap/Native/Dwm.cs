@@ -5,10 +5,13 @@ namespace OddSnap.Native;
 internal static partial class Dwm
 {
     public const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    private const int DWMWA_CLOAK = 13;
     public const int DWMWA_CLOAKED = 14;
     public const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+    public const int DWMWA_CAPTION_COLOR = 35;
     public const int DWMWA_SYSTEMBACKDROP_TYPE = 38;
+    private const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF);
 
     public const int DWMWCP_DEFAULT = 0;
     public const int DWMWCP_DONOTROUND = 1;
@@ -38,6 +41,13 @@ internal static partial class Dwm
         DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref preference, sizeof(int));
     }
 
+    /// <summary>Hides a window without closing or minimizing it; it keeps drawing meanwhile.</summary>
+    public static bool TrySetCloak(IntPtr hwnd, bool cloaked)
+    {
+        int value = cloaked ? 1 : 0;
+        return DwmSetWindowAttribute(hwnd, DWMWA_CLOAK, ref value, sizeof(int)) == 0;
+    }
+
     public static void TrySetImmersiveDarkMode(IntPtr hwnd, bool enabled)
     {
         if (!SupportsImmersiveDarkMode())
@@ -46,6 +56,33 @@ internal static partial class Dwm
         int value = enabled ? 1 : 0;
         DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, ref value, sizeof(int));
     }
+
+    /// <summary>
+    /// Makes the title bar part of the window, like in Windows Settings: same color, no repeated icon and
+    /// name. The system buttons and the snap menu stay. Null restores the normal title bar.
+    /// </summary>
+    public static void TryBlendTitleBar(IntPtr hwnd, System.Windows.Media.Color? background)
+    {
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+            return;
+
+        int color = background is { } c ? c.R | c.G << 8 | c.B << 16 : DWMWA_COLOR_DEFAULT;
+        DwmSetWindowAttribute(hwnd, DWMWA_CAPTION_COLOR, ref color, sizeof(int));
+
+        const uint hideTextAndIcon = 0x1 | 0x2; // WTNCA_NODRAWCAPTION, WTNCA_NODRAWICON
+        var options = new WindowThemeOptions { Flags = background is null ? 0 : hideTextAndIcon, Mask = hideTextAndIcon };
+        SetWindowThemeAttribute(hwnd, 1, ref options, Marshal.SizeOf<WindowThemeOptions>()); // WTA_NONCLIENT
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WindowThemeOptions
+    {
+        public uint Flags;
+        public uint Mask;
+    }
+
+    [LibraryImport("uxtheme.dll")]
+    private static partial int SetWindowThemeAttribute(IntPtr hwnd, int attribute, ref WindowThemeOptions options, int size);
 
     [LibraryImport("dwmapi.dll")]
     public static partial int DwmSetWindowAttribute(

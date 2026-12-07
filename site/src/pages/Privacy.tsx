@@ -1,40 +1,25 @@
-const updatedAt = "April 30, 2026";
+import { PageHeader, PageSection } from "../components/Page";
+
+const updatedAt = "December 6, 2026";
 
 const thirdPartyServices = [
   "GitHub, for release checks, downloads, repository information, and optional GitHub uploads.",
   "Imgur, ImgBB, Catbox, Litterbox, Gyazo, file.io, Uguu, tmpfiles.org, Gofile, ImgPile, Dropbox, Google Drive, OneDrive, Azure Blob, Immich, FTP, SFTP, WebDAV, S3-compatible storage, and custom HTTP endpoints when you choose one of those upload destinations.",
-  "ChatGPT, Claude, Gemini, and Google Lens when you use AI redirect features.",
+  "ChatGPT, Claude, Gemini, and Google Lens when you open a capture in one of them.",
   "Google Translate when you choose Google translation and provide an API key.",
-  "Remove.bg, Photoroom, and DeepAI when you choose those cloud providers for sticker or upscale processing.",
-  "Hugging Face and Python package repositories when you install optional local translation, sticker, or upscale models.",
+  "Remove.bg and Photoroom when you choose those cloud providers for sticker processing.",
+  "The Windows Package Manager and the sites it downloads from, when you choose to install FFmpeg.",
+  "Hugging Face and Python package repositories when you install optional local translation or sticker models.",
 ];
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="border-t border-[#0D0D0D] pt-8">
-      <h2 className="text-[17px] text-black mb-3">{title}</h2>
-      <div className="space-y-3 text-[14px] leading-relaxed text-black/70">
-        {children}
-      </div>
-    </section>
-  );
-}
 
 export default function Privacy() {
   return (
-    <div className="py-12 space-y-8">
-      <div className="space-y-3">
-        <h1 className="text-[28px] text-black">privacy policy</h1>
-        <p className="text-[14px] text-black/50">last updated: {updatedAt}</p>
-        <p className="text-[15px] leading-relaxed text-black/70 max-w-[72ch]">
-          OddSnap is a local-first screenshot, OCR, annotation, upload, sticker,
-          and recording tool for Windows. OddSnap does not run an OddSnap account
-          service, does not include advertising, and does not collect analytics
-          or telemetry from the desktop app.
-        </p>
-      </div>
+    <div className="pb-6">
+      <PageHeader title="privacy">your captures stay on your pc unless you send them somewhere. there is no account, no ads, and no tracking.</PageHeader>
 
-      <Section title="what oddsnap collects">
+      <div className="max-w-[46rem]">
+      <p className="py-6 text-[15px] text-[#0D0D0D]/65">last updated: {updatedAt}</p>
+      <PageSection title="what oddsnap collects">
         <p>
           The OddSnap desktop app does not collect personal information for us.
           Captures, recordings, OCR text, color history, settings, logs, and
@@ -47,9 +32,9 @@ export default function Privacy() {
           stay current. GitHub may receive normal request information such as
           your IP address and browser details when those requests are made.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="local files and history">
+      <PageSection title="local files and history">
         <p>
           OddSnap can save screenshots, stickers, GIFs, videos, OCR history,
           color history, thumbnails, and image-search indexes on your computer.
@@ -60,9 +45,9 @@ export default function Privacy() {
           You control local retention in the app. Deleting history in OddSnap is
           intended to remove the local entries and their managed files.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="settings and secrets">
+      <PageSection title="settings and secrets">
         <p>
           OddSnap stores app settings locally. If you add API keys, access
           tokens, passwords, or upload credentials, OddSnap stores them in the
@@ -73,9 +58,9 @@ export default function Privacy() {
           Diagnostic logs are written locally and attempt to redact common
           secrets such as API keys, passwords, tokens, and authorization headers.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="uploads and cloud features">
+      <PageSection title="uploads and cloud features">
         <p>
           Screenshots, recordings, stickers, or other files leave your device
           only when you choose an upload destination, enable auto-upload, use a
@@ -88,33 +73,33 @@ export default function Privacy() {
           policy and retention rules apply. Public or temporary hosting services
           may make uploaded files accessible to anyone with the resulting link.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="ocr, translation, stickers, and upscaling">
+      <PageSection title="ocr, translation, and stickers">
         <p>
-          OCR uses the Windows OCR engine locally. Local translation, local
-          sticker removal, and local upscaling run on your device after their
+          OCR uses the Windows OCR engine locally. Local translation and
+          sticker background removal run on your device after their
           optional runtimes or models are installed.
         </p>
         <p>
-          If you choose Google Translate, Remove.bg, Photoroom, or DeepAI,
+          If you choose Google Translate, Remove.bg, or Photoroom,
           OddSnap sends the text or image needed for that operation to the
           selected service. If you install optional local models or runtimes,
           OddSnap may download model files or Python packages from their
           upstream hosts.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="updates and downloads">
+      <PageSection title="updates and downloads">
         <p>
           OddSnap can check GitHub for new releases and can download updates
           from GitHub when you choose to install them. Installed builds may also
           use the app's update system to retrieve release metadata and update
           packages from the configured GitHub release channel.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="third-party services">
+      <PageSection title="third-party services">
         <p>
           Depending on what you choose to use, OddSnap may interact with these
           third-party services:
@@ -129,23 +114,23 @@ export default function Privacy() {
           OddSnap. We do not control how those services process uploaded files,
           text, account tokens, or request metadata.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="children">
+      <PageSection title="children">
         <p>
           OddSnap is not directed to children, and we do not knowingly collect
           personal information from children through the desktop app or website.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="changes">
+      <PageSection title="changes">
         <p>
           We may update this policy as OddSnap changes. The current version will
           be posted on this page with the latest update date.
         </p>
-      </Section>
+      </PageSection>
 
-      <Section title="contact">
+      <PageSection title="contact">
         <p>
           For privacy questions, open an issue or discussion on the OddSnap
           GitHub repository at{" "}
@@ -153,13 +138,14 @@ export default function Privacy() {
             href="https://github.com/jasperdevs/odd-snap"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-black underline hover:no-underline"
+            className="underline underline-offset-4 hover:no-underline"
           >
             github.com/jasperdevs/odd-snap
           </a>
           .
         </p>
-      </Section>
+      </PageSection>
+      </div>
     </div>
   );
 }

@@ -3,6 +3,7 @@ using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using System.Text;
 using Windows.Globalization;
 using Windows.Graphics.Imaging;
@@ -129,6 +130,78 @@ public static class OcrService
                 started,
                 TimeSpan.FromMilliseconds(250),
                 $"{bitmap.Width}x{bitmap.Height} workload={workload}");
+        }
+    }
+
+    /// <summary>
+    /// Every line with the position of each word, in the bitmap's own pixels. Reads the image enlarged and in
+    /// strips, so small print is found and a long scrolling capture is not shrunk first.
+    /// </summary>
+    /// <param name="shiftStrips">Cut the strips elsewhere, for a second reading that doesn't repeat the same misses.</param>
+    internal static async Task<IReadOnlyList<IReadOnlyList<PrivateInfoHider.Word>>> RecognizeWordsAsync(
+        Bitmap bitmap, string? languageTag, float preferredScale, bool shiftStrips = false)
+    {
+        // Lines close to an edge are often skipped, so every strip gets a border.
+        const int stripHeight = 700, overlap = 80, border = 40;
+        var started = PerformanceTrace.Timestamp();
+        await RecognizeGate.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            var engine = CreateEngine(languageTag) ?? throw new InvalidOperationException("Windows has no text recognition language installed.");
+            float scale = Math.Min(preferredScale, (OcrEngine.MaxImageDimension - 1f) / (bitmap.Width + border * 2));
+            var lines = new List<IReadOnlyList<PrivateInfoHider.Word>>();
+            for (int top = shiftStrips ? -stripHeight / 2 : 0; top < bitmap.Height; top += stripHeight)
+            {
+                int from = Math.Max(0, top), to = Math.Min(bitmap.Height, top + stripHeight + overlap);
+                if (to <= from)
+                    continue;
+
+                using var strip = new Bitmap((int)((bitmap.Width + border * 2) * scale), (int)((to - from + border * 2) * scale), PixelFormat.Format32bppPArgb);
+                using (var graphics = Graphics.FromImage(strip))
+                {
+                    graphics.Clear(bitmap.GetPixel(0, from));
+                    graphics.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    graphics.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    graphics.DrawImage(
+                        bitmap,
+                        new RectangleF(border * scale, border * scale, bitmap.Width * scale, (to - from) * scale),
+                        new RectangleF(0, from, bitmap.Width, to - from),
+                        GraphicsUnit.Pixel);
+                }
+
+                using var input = ToSoftwareBitmap(strip);
+                var result = await engine.RecognizeAsync(input);
+                foreach (var line in result.Lines)
+                {
+                    lines.Add(line.Words.Select(word => new PrivateInfoHider.Word(word.Text, new RectangleF(
+                        (float)word.BoundingRect.X / scale - border,
+                        (float)word.BoundingRect.Y / scale - border + from,
+                        (float)word.BoundingRect.Width / scale,
+                        (float)word.BoundingRect.Height / scale))).ToArray());
+                }
+            }
+
+            return lines;
+        }
+        finally
+        {
+            RecognizeGate.Release();
+            PerformanceTrace.LogIfSlow("perf.ocr.words", started, TimeSpan.FromMilliseconds(500), $"{bitmap.Width}x{bitmap.Height}");
+        }
+    }
+
+    private static SoftwareBitmap ToSoftwareBitmap(Bitmap bitmap)
+    {
+        var data = bitmap.LockBits(new Rectangle(0, 0, bitmap.Width, bitmap.Height), ImageLockMode.ReadOnly, PixelFormat.Format32bppPArgb);
+        try
+        {
+            var pixels = new byte[data.Stride * data.Height];
+            Marshal.Copy(data.Scan0, pixels, 0, pixels.Length);
+            return SoftwareBitmap.CreateCopyFromBuffer(pixels.AsBuffer(), BitmapPixelFormat.Bgra8, bitmap.Width, bitmap.Height, BitmapAlphaMode.Premultiplied);
+        }
+        finally
+        {
+            bitmap.UnlockBits(data);
         }
     }
 

@@ -270,6 +270,7 @@ public partial class SettingsWindow
         _imageHistoryLoadFailed = false;
         _deferHistoryMonitor = true;
         HistoryStack.Children.Clear();
+        _filteredHistoryItems = new List<HistoryItemVM>(); // otherwise an unchanged list is not drawn again
         HideHistoryEmptyState();
         HistoryCountText.Text = LocalizationService.Translate("Loading captures...");
         _imageSearchRowAutoHidden = false;
@@ -391,7 +392,8 @@ public partial class SettingsWindow
     /// </summary>
     private void LocalizeHistoryContent()
     {
-        if (_settingsService is null || !IsLoaded)
+        // Cards are built in the current language; only text from styles and templates needs the walk.
+        if (_settingsService is null || !IsLoaded || LocalizationService.CurrentLanguageCode == LocalizationService.DefaultLanguageCode)
             return;
 
         LocalizationService.ApplyTo(
@@ -524,9 +526,19 @@ public partial class SettingsWindow
         var visibleItems = _filteredHistoryItems.GetRange(startIndex, visibleCount);
         ReleaseHistoryCards(previousVisibleItems, visibleItems);
         _historyItems = visibleItems;
-        _historyVirtualizedPanel.Children.Clear();
+
+        // Cards that left were detached above. Keep the rest where they are and only add what scrolled in.
+        var children = _historyVirtualizedPanel.Children;
         for (int i = 0; i < visibleItems.Count; i++)
-            _historyVirtualizedPanel.Children.Add(GetOrCreateHistoryCard(visibleItems[i]));
+        {
+            if (i < children.Count && visibleItems[i].Card is { } card && ReferenceEquals(children[i], card))
+                continue;
+
+            children.Insert(Math.Min(i, children.Count), GetOrCreateHistoryCard(visibleItems[i]));
+        }
+
+        if (children.Count > visibleItems.Count)
+            children.RemoveRange(visibleItems.Count, children.Count - visibleItems.Count);
 
         var prefetchAfter = Math.Min(columns * HistoryPrefetchRowBuffer, _filteredHistoryItems.Count - endIndex);
         PrimeHistoryThumbnailLoads(visibleItems, _filteredHistoryItems, endIndex, Math.Max(0, prefetchAfter));
@@ -642,7 +654,7 @@ public partial class SettingsWindow
         var fileNameBlock = new TextBlock
         {
             Text = vm.Entry.FileName,
-            FontSize = 11,
+            FontSize = 12,
             FontFamily = UiChrome.UiFontFamily,
             TextTrimming = TextTrimming.CharacterEllipsis
         };
@@ -656,9 +668,9 @@ public partial class SettingsWindow
         var timeStatusBlock = new TextBlock
         {
             Text = timeAndStatus,
-            FontSize = 10,
+            FontSize = 12,
             FontFamily = UiChrome.UiFontFamily,
-            Opacity = 0.3,
+            Foreground = Theme.Brush(Theme.TextSecondary),
             TextTrimming = TextTrimming.CharacterEllipsis
         };
         vm.TimeStatusTextBlock = timeStatusBlock;
@@ -672,9 +684,9 @@ public partial class SettingsWindow
                 var matchBlock = new TextBlock
                 {
                     Text = vm.ImageSearchMatchText,
-                    FontSize = 9.5,
+                    FontSize = 12,
                     FontFamily = UiChrome.UiFontFamily,
-                    Opacity = 0.38,
+                    Foreground = Theme.Brush(Theme.TextSecondary),
                     TextTrimming = TextTrimming.CharacterEllipsis
                 };
                 vm.ImageSearchMatchTextBlock = matchBlock;
@@ -1141,10 +1153,10 @@ public partial class SettingsWindow
             _selectMode = false;
             UpdateSelectModeControls();
 
+            SetHistoryDeleteStatus(string.Empty);
             LoadCurrentHistoryTab();
             UpdateImageSearchActionButtons();
             UpdateHistoryActionButtons();
-            SetHistoryDeleteStatus(string.Format(LocalizationService.Translate("Deleted all {0}."), tab));
         }
         catch (Exception ex)
         {
@@ -1212,10 +1224,10 @@ public partial class SettingsWindow
                 _historyService.DeleteCodeEntries(toDelete);
             }
 
+            SetHistoryDeleteStatus(string.Empty);
             LoadCurrentHistoryTab();
             UpdateImageSearchActionButtons();
             UpdateHistoryActionButtons();
-            SetHistoryDeleteStatus(string.Format(LocalizationService.Translate("Deleted {0} selected {1}."), selectedCount, selectedLabel));
         }
         catch (Exception ex)
         {
@@ -1237,7 +1249,6 @@ public partial class SettingsWindow
         if (ThemedConfirmDialog.Confirm(this, BuildDeleteAllConfirmationTitle(step, totalCount, categoryLabel), BuildDeleteAllConfirmationMessage(step, totalCount, categoryLabel), "Delete", "Cancel"))
             return true;
 
-        SetHistoryDeleteStatus(string.Format(LocalizationService.Translate("Delete canceled. Kept {0} {1}."), totalCount, categoryLabel));
         UpdateHistoryActionButtons();
         return false;
     }
@@ -1252,7 +1263,6 @@ public partial class SettingsWindow
                 LocalizationService.Translate("Cancel")))
             return true;
 
-        SetHistoryDeleteStatus(string.Format(LocalizationService.Translate("Delete canceled. Kept {0} selected {1}."), selectedCount, categoryLabel));
         UpdateHistoryActionButtons();
         return false;
     }
@@ -1416,7 +1426,6 @@ public partial class SettingsWindow
                     FontWeight = FontWeights.SemiBold,
                     FontFamily = UiChrome.UiFontFamily,
                     Foreground = Theme.Brush(Theme.TextPrimary),
-                    Opacity = 0.45,
                     Margin = new Thickness(6, 12, 0, 6)
                 });
 

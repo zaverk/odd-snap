@@ -20,25 +20,7 @@ public partial class ToastWindow
     public static void SetDuration(double seconds) => _durationSeconds = Math.Clamp(seconds, 1, 10);
     public static void SetButtonLayout(Models.AppSettings.ToastButtonLayoutSettings? layout)
     {
-        _buttonLayout = layout is null
-            ? new Models.AppSettings.ToastButtonLayoutSettings()
-            : new Models.AppSettings.ToastButtonLayoutSettings
-            {
-                ShowClose = layout.ShowClose,
-                CloseSlot = layout.CloseSlot,
-                ShowPin = layout.ShowPin,
-                PinSlot = layout.PinSlot,
-                ShowSave = layout.ShowSave,
-                SaveSlot = layout.SaveSlot,
-                ShowCopy = layout.ShowCopy,
-                CopySlot = layout.CopySlot,
-                ShowOffice = layout.ShowOffice,
-                OfficeSlot = layout.OfficeSlot,
-                ShowAiRedirect = layout.ShowAiRedirect,
-                AiRedirectSlot = layout.AiRedirectSlot,
-                ShowDelete = layout.ShowDelete,
-                DeleteSlot = layout.DeleteSlot
-            };
+        _buttonLayout = layout?.Copy() ?? new Models.AppSettings.ToastButtonLayoutSettings();
 
         foreach (var toast in _retainedPinnedToasts.ToArray())
             toast.RefreshOverlayButtonLayout();
@@ -157,6 +139,12 @@ public partial class ToastWindow
 
     public static void ShowError(string title, string body = "", string? filePath = null)
         => Show(ToastSpec.Error(title, body, filePath));
+
+    internal static void ShowActionable(string title, string body, string label, Action action, bool warning, string? filePath = null)
+    {
+        var spec = warning ? ToastSpec.Standard(title, body, filePath) : ToastSpec.Error(title, body, filePath);
+        Show(spec with { Action = action, ClickActionLabel = label, IsWarning = warning, SuppressSound = warning });
+    }
 
     public static void ShowImagePreview(Bitmap screenshot, string? filePath, bool autoPin)
     {

@@ -6,33 +6,49 @@ namespace OddSnap.Capture;
 
 public sealed partial class RegionOverlayForm
 {
+    private void InvokeToolbarButton(int btn)
+    {
+        HideToolbarTooltip();
+        CloseCaptureMagnifier();
+        if (!IsEditor && btn == BtnCount - 1)
+            Cancel();
+        else if (btn == ConfirmButtonIndex)
+            ConfirmRegionEditing(CaptureFinishIntent.Upload); // upload the edited selection, like Enter
+        else if (btn == ColorButtonIndex)
+            ToggleColorPicker();
+        else if (_moreButtonIndex >= 0 && btn == _moreButtonIndex)
+        {
+            if (_flyoutOpen)
+                CloseMoreToolsDropdown();
+            else
+                ShowMoreToolsDropdown();
+        }
+        else if (btn < _mainBarTools.Length)
+            ActivateToolbarItem(_mainBarTools[btn]);
+    }
+
     protected override void OnMouseDown(MouseEventArgs e)
     {
         Focus();
+        if (TryStartEditorPan(e) || MapEditorMouse(e, pressed: true) is not { } mapped)
+            return;
+
+        var pressedAt = e.Location;
+        e = mapped;
         if (DateTime.UtcNow < _suppressOverlayClickUntilUtc)
             return;
 
         if (e.Button == MouseButtons.Right && HandleColorPickerRightClick(e.Location)) return;
+        if (e.Button == MouseButtons.Right && TryShowDrawingMenu(e.Location, pressedAt)) return;
+        _cancelOnRightUp = e.Button == MouseButtons.Right && !IsEditor;
+        if (_cancelOnRightUp) return;
         if (e.Button == MouseButtons.Right) { Cancel(); return; }
         if (e.Button != MouseButtons.Left) return;
 
         int btn = GetToolbarButtonAt(e.Location);
         if (btn >= 0)
         {
-            CloseCaptureMagnifier();
-            if (btn == BtnCount - 1) { Cancel(); return; }     // close
-            if (btn == ConfirmButtonIndex) { ConfirmRegionEditing(CaptureFinishIntent.Upload); return; } // upload the edited selection, like Enter
-            if (btn == ColorButtonIndex) { ToggleColorPicker(); return; } // color dot
-            if (_moreButtonIndex >= 0 && btn == _moreButtonIndex)
-            {
-                if (_flyoutOpen)
-                    CloseMoreToolsDropdown();
-                else
-                    ShowMoreToolsDropdown();
-                return;
-            }
-            if (btn < _mainBarTools.Length)
-                ActivateToolbarItem(_mainBarTools[btn]);
+            InvokeToolbarButton(btn);
             return;
         }
 
@@ -51,8 +67,13 @@ public sealed partial class RegionOverlayForm
         {
             if (HandleColorPickerClick(e.Location))
                 return;
-            _colorPickerOpen = false;
             Invalidate(InflateForRepaint(GetColorPickerBounds(), 12));
+            _colorPickerOpen = false;
+            // It is painted on the toolbar's own window, and would stay there looking alive.
+            RefreshToolbar();
+            // The button that opened the popup only closes it.
+            if (_isTyping && _textColorBtnRect.Contains(e.Location))
+                return;
         }
 
         // Text style popup
@@ -75,6 +96,9 @@ public sealed partial class RegionOverlayForm
             _fontPickerOpen = false;
             HideFontSearchBox();
             Invalidate(InflateForRepaint(GetFontPickerBounds(), 12));
+            RefreshToolbar();
+            if (_isTyping && _textFontBtnRect.Contains(e.Location))
+                return;
         }
 
         // Emoji picker popup: check if clicked an emoji
@@ -86,6 +110,7 @@ public sealed partial class RegionOverlayForm
             _emojiPickerOpen = false;
             HideEmojiSearchBox();
             Invalidate(InflateForRepaint(GetEmojiPickerBounds(), 12));
+            RefreshToolbar();
         }
 
         // Emoji placing: click to stamp
@@ -101,57 +126,8 @@ public sealed partial class RegionOverlayForm
         if (_isTyping)
         {
             // Text formatting toolbar buttons
-            switch (GetTextToolbarButtonAt(e.Location))
-            {
-                case TextBtnBold:
-                    ApplyTextStyleChange(() => _textBold = !_textBold, relayout: true);
-                    return;
-                case TextBtnItalic:
-                    ApplyTextStyleChange(() => _textItalic = !_textItalic, relayout: true);
-                    return;
-                case TextBtnStroke:
-                    ApplyTextStyleChange(() => _textStroke = !_textStroke, relayout: false);
-                    return;
-                case TextBtnShadow:
-                    ApplyTextStyleChange(() => _textShadow = !_textShadow, relayout: false);
-                    return;
-                case TextBtnBackground:
-                    ApplyTextStyleChange(() => _textBackground = !_textBackground, relayout: true);
-                    return;
-                case TextBtnStyle:
-                    ToggleTextStylePopup();
-                    return;
-                case TextBtnSizeDown:
-                    StepTextSize(-1);
-                    return;
-                case TextBtnSizeUp:
-                    StepTextSize(1);
-                    return;
-            }
-            if (_textColorBtnRect.Contains(e.Location))
-            {
-                _fontPickerOpen = false;
-                HideFontSearchBox();
-                _colorPickerForText = true;
-                _textStylePopupOpen = false;
-                _colorPickerOpen = !_colorPickerOpen;
-                if (_colorPickerOpen)
-                    SyncColorPickerFromToolColor();
-                Invalidate();
-                RefreshToolbar();
+            if (InvokeTextToolbarButton(GetTextToolbarButtonAt(e.Location)))
                 return;
-            }
-            if (_textFontBtnRect.Contains(e.Location))
-            {
-                _colorPickerOpen = false;
-                _textStylePopupOpen = false;
-                _fontPickerOpen = !_fontPickerOpen;
-                _fontPickerScroll = 0; _fontSearch = ""; _filteredFonts = null;
-                if (_fontPickerOpen) ShowFontSearchBox(); else HideFontSearchBox();
-                Invalidate();
-                RefreshToolbar();
-                return;
-            }
             // Absorb click on the toolbar background
             if (_textToolbarRect.Contains(e.Location))
                 return;
@@ -220,47 +196,8 @@ public sealed partial class RegionOverlayForm
             }
         }
 
-        // Select tool: check resize handles first, then hit-test annotations
-        if (_mode == CaptureMode.Select)
-        {
-            // Check resize handles on already-selected annotation
-            int handle = GetSelectHandle(e.Location);
-            if (handle >= 0 && _selectedAnnotationIndex >= 0)
-            {
-                _isSelectResizing = true;
-                _selectResizeHandle = handle;
-                _selectDragStart = e.Location;
-                _selectHandleBounds = GetAnnotationBounds(_undoStack[_selectedAnnotationIndex]);
-                _selectResizeOriginalAnnotation = _undoStack[_selectedAnnotationIndex];
-                _selectPreviewAnnotation = _selectResizeOriginalAnnotation;
-                _renderSkipIndex = _selectedAnnotationIndex;
-                MarkCommittedAnnotationsDirty();
-                ClearCrosshairGuides();
-                Invalidate();
-                return;
-            }
-
-            int hit = HitTestAnnotation(e.Location);
-            if (hit >= 0)
-            {
-                _selectedAnnotationIndex = hit;
-                _isSelectDragging = true;
-                var bounds = GetAnnotationBounds(_undoStack[hit]);
-                _selectPreviewAnnotation = _undoStack[hit];
-                _selectDragStart = e.Location;
-                _selectDragOffset = new Point(e.Location.X - bounds.X, e.Location.Y - bounds.Y);
-                _renderSkipIndex = hit;
-                MarkCommittedAnnotationsDirty();
-                ClearCrosshairGuides();
-                Invalidate();
-            }
-            else
-            {
-                _selectedAnnotationIndex = -1;
-                Invalidate();
-            }
+        if (TryBeginChangingDrawing(e.Location, e.Clicks))
             return;
-        }
 
         if (_mode == CaptureMode.ColorPicker)
         {
@@ -276,7 +213,6 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Ocr:
             case CaptureMode.Scan:
             case CaptureMode.Sticker:
-            case CaptureMode.Upscale:
                 // Clicking outside the edited selection starts a new one.
                 ExitRegionEditing();
                 HideToolbarForCaptureTool();
@@ -352,8 +288,9 @@ public sealed partial class RegionOverlayForm
             case CaptureMode.Magnifier:
                 HideToolbarForCaptureTool();
                 // Place a persistent magnifier at click point, enlarging the area its preview framed
-                AddAnnotation(new MagnifierAnnotation(e.Location, GetMagnifierSourceRect(e.Location)));
-                Invalidate(InflateForRepaint(GetMagnifierPreviewRect(e.Location)));
+                var previewBefore = GetMagnifierPreviewRect(e.Location);
+                AddAnnotation(CreateMagnifier(e.Location));
+                Invalidate(InflateForRepaint(previewBefore));
                 break;
             case CaptureMode.Draw:
                 HideToolbarForCaptureTool();
@@ -380,7 +317,7 @@ public sealed partial class RegionOverlayForm
                 _isCurvedArrowDragging = true;
                 _currentCurvedArrow = new List<Point> { e.Location };
                 break;
-            case CaptureMode.Blur:
+            case CaptureMode.Blur or CaptureMode.Blackout or CaptureMode.Spotlight:
                 HideToolbarForCaptureTool();
                 _isBlurring = true;
                 _blurStart = e.Location;

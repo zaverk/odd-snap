@@ -32,7 +32,7 @@ public partial class SettingsWindow
             if (_isClosed)
                 return;
 
-            SetSettingsImportExportStatus($"Settings exported to {Path.GetFileName(dlg.FileName)}.");
+            SetSettingsImportExportStatus(string.Empty);
             ToastWindow.Show("Settings exported", dlg.FileName);
         }
         catch (Exception ex)
@@ -89,7 +89,7 @@ public partial class SettingsWindow
             applyImportedSettings?.Invoke();
             if (_isClosed) return;
             LoadSettings();
-            SetSettingsImportExportStatus("Settings imported and applied.");
+            SetSettingsImportExportStatus(string.Empty);
             ToastWindow.Show("Settings imported", "Settings have been applied.");
         }
         catch (Exception ex)
@@ -149,11 +149,6 @@ public partial class SettingsWindow
             : Visibility.Visible;
     }
 
-    public void ShowUninstallCanceledStatus()
-    {
-        SetSettingsImportExportStatus("Uninstall canceled. OddSnap was left installed.");
-    }
-
     private void ResetSettingsButton_Click(object sender, RoutedEventArgs e)
     {
         if (!ThemedConfirmDialog.Confirm(
@@ -163,7 +158,6 @@ public partial class SettingsWindow
                 "Reset",
                 "Cancel"))
         {
-            SetSettingsImportExportStatus("Reset canceled. Existing settings kept.");
             return;
         }
         if (!ThemedConfirmDialog.Confirm(
@@ -173,7 +167,6 @@ public partial class SettingsWindow
                 "Reset",
                 "Cancel"))
         {
-            SetSettingsImportExportStatus("Reset canceled. Existing settings kept.");
             return;
         }
         if (!ThemedConfirmDialog.Confirm(
@@ -183,7 +176,6 @@ public partial class SettingsWindow
                 "Reset",
                 "Cancel"))
         {
-            SetSettingsImportExportStatus("Reset canceled. Existing settings kept.");
             return;
         }
 
@@ -194,8 +186,8 @@ public partial class SettingsWindow
             _settingsService.Save();
             HotkeyChanged?.Invoke();
             LoadSettings();
-            PopulateToolToggles();
-            SetSettingsImportExportStatus("Settings reset to defaults.");
+            RefreshToolbarLayoutDesigner();
+            SetSettingsImportExportStatus(string.Empty);
             ToastWindow.Show("Settings reset", "Defaults have been applied.");
         }
         catch (Exception ex)
@@ -227,7 +219,7 @@ public partial class SettingsWindow
 
         try
         {
-            SetSettingsImportExportStatus("Starting uninstall...");
+            SetSettingsImportExportStatus(string.Empty);
             uninstall.Invoke();
         }
         catch (Exception ex)
@@ -258,7 +250,7 @@ public partial class SettingsWindow
         try
         {
             LoadSettings();
-            PopulateToolToggles();
+            RefreshToolbarLayoutDesigner();
             OddSnapUiCaptureVisibility.SetShowInScreenshots(_settingsService.Settings.ShowOddSnapUiInScreenshots);
         }
         catch (Exception restoreEx)
@@ -335,7 +327,7 @@ public partial class SettingsWindow
         var selected = HdrCaptureCompatibleModeCheck.IsChecked == true;
         UpdateCaptureSavePreference(
             "settings.hdr-capture-compatible-mode",
-            "HDR capture compatibility",
+            "Older HDR capture method",
             previous,
             selected,
             value =>
@@ -350,24 +342,13 @@ public partial class SettingsWindow
     {
         if (!IsLoaded || _suppressCaptureSavePreferenceChange) return;
 
-        var previous = _settingsService.Settings.ShowCursor;
-        var selected = ShowCursorCheck.IsChecked == true;
         UpdateCaptureSavePreference(
             "settings.show-cursor",
             "Show cursor",
-            previous,
-            selected,
+            _settingsService.Settings.ShowCursor,
+            ShowCursorCheck.IsChecked == true,
             value => _settingsService.Settings.ShowCursor = value,
-            value =>
-            {
-                ShowCursorCheck.IsChecked = value;
-                RecordShowCursorCheck.IsChecked = value;
-            },
-            () =>
-            {
-                if (RecordShowCursorCheck.IsChecked != selected)
-                    RecordShowCursorCheck.IsChecked = selected;
-            });
+            value => ShowCursorCheck.IsChecked = value);
     }
 
     private void ShowOddSnapUiInScreenshotsCheck_Changed(object sender, RoutedEventArgs e)
@@ -378,7 +359,7 @@ public partial class SettingsWindow
         var selected = ShowOddSnapUiInScreenshotsCheck.IsChecked == true;
         UpdateCaptureSavePreference(
             "settings.show-oddsnap-ui-in-screenshots",
-            "Show OddSnap UI in screenshots",
+            "Show OddSnap in screenshots",
             previous,
             selected,
             value => _settingsService.Settings.ShowOddSnapUiInScreenshots = value,
@@ -409,7 +390,7 @@ public partial class SettingsWindow
         var selected = (ToastPosition)Math.Clamp(ToastPositionCombo.SelectedIndex, 0, 3);
         UpdateToastPreference(
             "settings.toast-position",
-            "Toast position",
+            "Preview position",
             previous,
             selected,
             value => _settingsService.Settings.ToastPosition = value,
@@ -458,7 +439,7 @@ public partial class SettingsWindow
         var previous = _settingsService.Settings.ToastDurationSeconds;
         UpdateToastPreference(
             "settings.toast-duration",
-            "Toast duration",
+            "Preview duration",
             previous,
             seconds,
             value => _settingsService.Settings.ToastDurationSeconds = value,
@@ -474,7 +455,7 @@ public partial class SettingsWindow
         var selected = (CaptureDockSide)Math.Clamp(CaptureDockSideCombo.SelectedIndex, 0, 3);
         UpdateCaptureSavePreference(
             "settings.capture-dock-side",
-            "Capture dock",
+            "Toolbar position",
             previous,
             selected,
             value => _settingsService.Settings.CaptureDockSide = value,
@@ -812,9 +793,7 @@ public partial class SettingsWindow
             if (enabled)
                 _imageSearchIndexService.RequestSync(_historyService.ImageEntries, _settingsService.Settings.OcrLanguageTag);
 
-            SetImageIndexMaintenanceStatus(enabled
-                ? "Automatic image indexing enabled."
-                : "Automatic image indexing disabled.");
+            SetImageIndexMaintenanceStatus(string.Empty);
         }
         catch (Exception ex)
         {
@@ -876,7 +855,6 @@ public partial class SettingsWindow
                 "Reset",
                 "Cancel"))
         {
-            SetImageIndexMaintenanceStatus("Image index reset canceled. Existing search data was left in place.");
             return;
         }
 
@@ -889,7 +867,7 @@ public partial class SettingsWindow
             try
             {
                 _imageSearchIndexService.ReindexAll(_historyService.ImageEntries, _settingsService.Settings.OcrLanguageTag);
-                SetImageIndexMaintenanceStatus("Image search index reset requested.");
+                SetImageIndexMaintenanceStatus(string.Empty);
                 ToastWindow.Show("Image indexes reset", "Screenshot search will rebuild in the background.");
             }
             catch (Exception ex)

@@ -42,7 +42,7 @@ public sealed partial class RegionOverlayForm
             return;
 
         var source = GetMagnifierSourceRect(cursor);
-        PaintMagnifierAt(g, cursor, source, 0.75f);
+        PaintMagnifierAt(g, CreateMagnifier(cursor));
 
         var oldSmoothing = g.SmoothingMode;
         g.SmoothingMode = SmoothingMode.None;

@@ -14,14 +14,16 @@ namespace OddSnap;
 public partial class App
 {
     private const long IdleTrimPrivateBytesThreshold = 384L * 1024 * 1024;
-    private static readonly TimeSpan MinimumIdleTrimInterval = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan MinimumIdleTrimInterval = TimeSpan.FromSeconds(20);
 
     private static void SyncStartupRegistry(bool enabled)
     {
         UninstallService.SetStartupEntry(enabled);
     }
 
-    private void ShowSettings(bool openHistory = false, bool openAbout = false, bool openRecording = false)
+    private Action<SettingsWindow>? _navigateWhenSettingsReady;
+
+    private void ShowSettings(bool openHistory = false, Action<SettingsWindow>? navigate = null)
     {
         if (Volatile.Read(ref _isShuttingDown) != 0)
             return;
@@ -31,19 +33,15 @@ public partial class App
             RestoreAndActivateSettingsWindow(existing);
             if (openHistory)
                 existing.OpenHistoryFromTray();
-            else if (openAbout)
-                existing.OpenAboutTab();
-            else if (openRecording)
-                existing.OpenRecordingTab();
+            navigate?.Invoke(existing);
             return;
         }
 
+        if (navigate is not null)
+            _navigateWhenSettingsReady = navigate;
+
         if (openHistory)
             Interlocked.Exchange(ref _openHistoryWhenSettingsReady, 1);
-        else if (openAbout)
-            Interlocked.Exchange(ref _openTabWhenSettingsReady, 1);
-        else if (openRecording)
-            Interlocked.Exchange(ref _openTabWhenSettingsReady, 2);
 
         if (Interlocked.CompareExchange(ref _settingsWindowOpening, 1, 0) != 0)
             return;
@@ -70,16 +68,18 @@ public partial class App
                         if (_settingsWindow is { IsVisible: true })
                         {
                             RestoreAndActivateSettingsWindow(_settingsWindow);
+                            var pending = _navigateWhenSettingsReady;
+                            _navigateWhenSettingsReady = null;
+                            pending?.Invoke(_settingsWindow);
                             return;
                         }
 
                         var shouldOpenHistory = Interlocked.Exchange(ref _openHistoryWhenSettingsReady, 0) != 0;
-                        var tabToOpen = Interlocked.Exchange(ref _openTabWhenSettingsReady, 0);
+                        var navigateWhenReady = _navigateWhenSettingsReady;
+                        _navigateWhenSettingsReady = null;
                         ShowSettingsWindow(historyService, imageSearchIndexService, shouldOpenHistory);
-                        if (!shouldOpenHistory && tabToOpen == 1)
-                            _settingsWindow?.OpenAboutTab();
-                        else if (!shouldOpenHistory && tabToOpen == 2)
-                            _settingsWindow?.OpenRecordingTab();
+                        if (_settingsWindow is { } window)
+                            navigateWhenReady?.Invoke(window);
                     }
                     catch (Exception ex)
                     {
@@ -157,6 +157,10 @@ public partial class App
         win.Show();
     }
 
+    private void ShowStickerSettingsToast(string title, string message, bool warning) =>
+        ToastWindow.ShowActionable(title, message, "Open Sticker Settings",
+            () => ShowSettings(navigate: window => window.OpenUploads(stickers: true)), warning);
+
     private void ShowHistory()
     {
         ShowSettings(openHistory: true);
@@ -165,7 +169,7 @@ public partial class App
     private static void RestoreAndActivateSettingsWindow(SettingsWindow window)
     {
         if (window.WindowState == WindowState.Minimized)
-            window.WindowState = WindowState.Normal;
+            SystemCommands.RestoreWindow(window);
 
         if (!window.IsVisible)
             window.Show();
@@ -236,8 +240,6 @@ public partial class App
                     "Uninstall",
                     "Cancel"))
             {
-                _settingsWindow?.ShowUninstallCanceledStatus();
-                ToastWindow.Show("Uninstall canceled", "OddSnap was left installed.");
                 return;
             }
 
@@ -267,7 +269,7 @@ public partial class App
             _ = TryPostToAppDispatcher(
                 () => ToastWindow.Show(ToastSpec.Standard("Update available", detail + "\n" + LocalizationService.Translate("Click to open Settings and install it.")) with
                 {
-                    ClickAction = () => ShowSettings(openAbout: true)
+                    ClickAction = () => ShowSettings(navigate: window => window.OpenAboutTab())
                 }),
                 DispatcherPriority.Background,
                 "lifecycle.update-available-post");
@@ -348,6 +350,7 @@ public partial class App
             {
                 historyService.PruneMissingFiles();
                 historyService.PruneByRetention(retention);
+                DrawingStore.CleanUp(DateTime.UtcNow);
 
                 if (shouldIndex && imageSearchIndexService is not null)
                 {
@@ -434,7 +437,9 @@ public partial class App
         if (Volatile.Read(ref _isShuttingDown) != 0)
             return;
 
-        if (_isCapturing != 0 || Volatile.Read(ref _activeUploadCount) > 0)
+        // Compacting pauses the app for a moment, so wait until nothing is being used or recorded.
+        if (_isCapturing != 0 || Volatile.Read(ref _activeUploadCount) > 0 ||
+            RecordingForm.Current is not null || Windows.Cast<Window>().Any(window => window.IsActive))
         {
             ScheduleIdleMemoryTrim();
             return;
@@ -476,7 +481,10 @@ public partial class App
                 // idle tray app does not sit on memory left over from startup or the last capture.
 
                 GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
-                GC.Collect(GC.MaxGeneration, GCCollectionMode.Optimized, blocking: false, compacting: true);
+                // The finalizers of closed windows free bitmaps and handles, and what they held goes in the second pass.
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect(GC.MaxGeneration, GCCollectionMode.Aggressive, blocking: true, compacting: true);
                 // Fast capture keeps everything resident so the overlay opens instantly.
                 if (!keepCaptureReady)
                     ProcessMemory.TrimCurrentProcessWorkingSet();

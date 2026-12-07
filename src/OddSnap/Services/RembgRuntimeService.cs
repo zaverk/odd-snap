@@ -105,6 +105,13 @@ public static class RembgRuntimeService
         var launcherArg = await PythonRuntimeEnvironment.ResolveCompatibleOnnxRuntimeLauncherAsync(cancellationToken).ConfigureAwait(false);
         if (launcherArg is null)
         {
+            progress?.Report("Installing Python...");
+            await PythonInstaller.EnsureInstalledAsync(cancellationToken, progress).ConfigureAwait(false);
+            launcherArg = await PythonRuntimeEnvironment.ResolveCompatibleOnnxRuntimeLauncherAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        if (launcherArg is null)
+        {
             var message = await PythonRuntimeEnvironment.BuildMissingOnnxRuntimeMessageAsync(cancellationToken).ConfigureAwait(false);
             ProbeCache.Update(provider, false, message);
             throw new InvalidOperationException(message);

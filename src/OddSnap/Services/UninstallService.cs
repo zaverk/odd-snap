@@ -294,9 +294,8 @@ public static class UninstallService
     {
         TryDeleteDirectory(RembgRuntimeService.ModelCacheDirectory);
         TryDeleteDirectory(RembgRuntimeService.RootDirectory);
-        TryDeleteDirectory(UpscaleRuntimeService.ModelCacheDirectory);
-        TryDeleteDirectory(UpscaleRuntimeService.RootDirectory);
         TryDeleteDirectory(OpenSourceTranslationRuntimeService.RootDirectory);
+        TryDeleteDirectory(TranslationService.ArgosDirectory);
     }
 
     public static void ScheduleInstallFolderRemoval()

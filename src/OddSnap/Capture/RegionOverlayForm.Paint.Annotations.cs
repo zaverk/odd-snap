@@ -35,6 +35,10 @@ public sealed partial class RegionOverlayForm
             if (pr.Width > 2 && pr.Height > 2)
                 PaintBlurRect(g, pr);
         }
+        if (_mode == CaptureMode.Blackout && _isBlurring)
+            PaintBlackout(g, NormRect(_blurStart, cursorPoint));
+        if (_mode == CaptureMode.Spotlight && _isBlurring)
+            PaintSpotlightPreview(g, NormRect(_blurStart, cursorPoint));
         if (_mode == CaptureMode.CutOut)
             PaintCutOutPreview(g, cursorPoint);
         if (_mode == CaptureMode.Highlight && _isHighlighting)
@@ -43,47 +47,10 @@ public sealed partial class RegionOverlayForm
             if (pr.Width > 1 && pr.Height > 1)
                 SketchRenderer.DrawHighlightRect(g, pr, DefaultHighlightColor);
         }
-        if (_mode == CaptureMode.RectShape && _isRectShapeDragging)
-        {
-            var pr = GetShapeRect(cursorPoint);
-            if (pr.Width > 1 && pr.Height > 1)
-                SketchRenderer.DrawRectShape(g, pr, _toolColor, AnnotationStrokeShadow, GetStrokeWidth("rectShape"), IsShapeFillModifierDown);
-        }
-        if (_mode == CaptureMode.CircleShape && _isCircleShapeDragging)
-        {
-            var pr = GetShapeRect(cursorPoint);
-            if (pr.Width > 1 && pr.Height > 1)
-                SketchRenderer.DrawCircleShape(g, pr, _toolColor, AnnotationStrokeShadow, GetStrokeWidth("circleShape"), IsShapeFillModifierDown);
-        }
-        if (_mode == CaptureMode.Line && _isLineDragging)
-        {
-            SketchRenderer.DrawLine(g, _lineStart, cursorPoint, _toolColor, _lineStart.GetHashCode(), AnnotationStrokeShadow, GetStrokeWidth("line"));
-        }
         if (_mode == CaptureMode.Ruler && _isRulerDragging)
-        {
-            var cur = GetRulerEnd(cursorPoint);
-            PaintRuler(g, _rulerStart, cur);
-        }
-        if (_mode == CaptureMode.Arrow && _isArrowDragging)
-        {
-            SketchRenderer.DrawArrow(g, _arrowStart, cursorPoint, _toolColor, _arrowStart.GetHashCode(), strokeShadow: AnnotationStrokeShadow, width: GetStrokeWidth("arrow"));
-        }
-        if (_mode == CaptureMode.CurvedArrow && _isCurvedArrowDragging && _currentCurvedArrow is { Count: >= 2 })
-            SketchRenderer.DrawCurvedArrow(g, _currentCurvedArrow, _toolColor, 42, AnnotationStrokeShadow, GetStrokeWidth("curvedArrow"));
-        if (_mode == CaptureMode.Draw && _isSelecting && _currentStroke is { Count: >= 1 })
-        {
-            if ((ModifierKeys & Keys.Shift) != 0)
-            {
-                var start = _currentStroke[0];
-                var end = GetConstrainedDrawPoint(cursorPoint);
-                if (start != end)
-                    SketchRenderer.DrawLine(g, start, end, _toolColor, start.GetHashCode(), AnnotationStrokeShadow, GetStrokeWidth("draw"));
-            }
-            else if (_currentStroke.Count >= 2)
-            {
-                SketchRenderer.DrawFreehandStroke(g, _currentStroke, _toolColor, GetStrokeWidth("draw"), AnnotationStrokeShadow);
-            }
-        }
+            PaintRuler(g, _rulerStart, GetRulerEnd(cursorPoint));
+        if (GetDrawingInProgress(cursorPoint) is { } drawing)
+            RenderAnnotationTo(g, drawing);
 
         // Active text input (TextBox is off-screen for input, we paint visually here)
         if (_isTyping)
@@ -216,26 +183,15 @@ public sealed partial class RegionOverlayForm
 
         if (_mode == CaptureMode.Eraser && _isEraserDragging)
             r = U(r, NormRect(_eraserStart, cursorPoint));
-        if (_mode == CaptureMode.Blur && _isBlurring)
+        if (_mode is CaptureMode.Blur or CaptureMode.Blackout or CaptureMode.Spotlight && _isBlurring)
             r = U(r, NormRect(_blurStart, cursorPoint));
         if (_mode == CaptureMode.Highlight && _isHighlighting)
             r = U(r, NormRect(_highlightStart, cursorPoint));
         if (_mode == CaptureMode.CutOut && _isCuttingOut)
             r = U(r, GetCutOutPreviewExtent(cursorPoint));
-        if (_mode == CaptureMode.RectShape && _isRectShapeDragging)
-            r = U(r, GetShapeRect(cursorPoint));
-        if (_mode == CaptureMode.CircleShape && _isCircleShapeDragging)
-            r = U(r, GetShapeRect(cursorPoint));
-        if (_mode == CaptureMode.Line && _isLineDragging)
-            r = U(r, RectFromPoints(_lineStart, cursorPoint, 8));
+        r = U(r, GetDrawingInProgressExtent(cursorPoint));
         if (_mode == CaptureMode.Ruler && _isRulerDragging)
             r = U(r, GetRulerPaintBounds(_rulerStart, GetRulerEnd(cursorPoint)));
-        if (_mode == CaptureMode.Arrow && _isArrowDragging)
-            r = U(r, RectFromPoints(_arrowStart, cursorPoint, 28));
-        if (_mode == CaptureMode.CurvedArrow && _isCurvedArrowDragging && _currentCurvedArrow is { Count: >= 2 })
-            r = U(r, BoundsOfPoints(_currentCurvedArrow, 18));
-        if (_mode == CaptureMode.Draw && _isSelecting)
-            r = U(r, GetDrawPreviewBounds());
         if (_mode == CaptureMode.Emoji && _isPlacingEmoji)
             r = U(r, GetEmojiPreviewRect(cursorPoint));
         if (ShouldShowMagnifierPreview(cursorPoint))
@@ -251,7 +207,7 @@ public sealed partial class RegionOverlayForm
     private Point GetLiveAnnotationCursorPoint()
         => _lastCursorPos != Point.Empty
             ? _lastCursorPos
-            : PointToClient(System.Windows.Forms.Cursor.Position);
+            : ToCanvas(PointToClient(System.Windows.Forms.Cursor.Position));
 
     private static readonly Pen SnapGuideShadowPen = new(Color.FromArgb(28, 0, 0, 0), 3f);
     private static readonly Pen TextBackgroundStrokePen = new(Color.FromArgb(60, 0, 0, 0), 1f);
@@ -406,83 +362,81 @@ public sealed partial class RegionOverlayForm
         g.TextRenderingHint = TextRenderingHint.SystemDefault;
     }
 
-    private static Font? _stepNumberFont;
     private static readonly SolidBrush StepNumberShadowBrush = new(Color.FromArgb(50, 0, 0, 0));
     private static readonly Pen StepNumberInnerEdgePen = new(Color.FromArgb(40, 255, 255, 255), 1f);
     private static readonly SolidBrush StepNumberDarkText = new(Color.FromArgb(20, 20, 20));
     private static readonly SolidBrush StepNumberLightText = new(Color.FromArgb(255, 255, 255));
 
-    private static void PaintStepNumber(Graphics g, Point pos, int num, Color color)
+    private const float StepFontSize = 11f;
+
+    private static float StepScale(StepNumberAnnotation step) => step.Scale * (step.Weight < 1f ? 0.75f : step.Weight > 1f ? 1.6f : 1f);
+
+    private static SizeF MeasureStepNumber(StepNumberAnnotation step)
+    {
+        float scale = StepScale(step);
+        SizeF text;
+        lock (TextMeasureGraphics)
+            text = TextMeasureGraphics.MeasureString(step.Number.ToString(), GetStepFont(scale));
+        // At least round.
+        float height = text.Height + 8f * scale;
+        return new SizeF(Math.Max(text.Width + 16f * scale, height), height);
+    }
+
+    private static Font GetStepFont(float scale)
+    {
+        var key = ("step number", UiChrome.ScaleFloat(StepFontSize * scale), FontStyle.Bold);
+        if (!_annotationFontCache.TryGetValue(key, out var font))
+            _annotationFontCache[key] = font = UiChrome.ChromeFont(StepFontSize * scale, FontStyle.Bold);
+        return font;
+    }
+
+    private static void PaintStepNumber(Graphics g, StepNumberAnnotation step)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
 
-        var font = _stepNumberFont ??= UiChrome.ChromeFont(11f, FontStyle.Bold);
-        string text = num.ToString();
-        var sz = g.MeasureString(text, font);
+        float scale = StepScale(step);
+        var font = GetStepFont(scale);
+        string text = step.Number.ToString();
+        var size = MeasureStepNumber(step);
+        var textSize = g.MeasureString(text, font);
+        var rect = new RectangleF(step.Pos.X - size.Width / 2f, step.Pos.Y - size.Height / 2f, size.Width, size.Height);
 
-        // Size the badge to fit the number with padding
-        float padX = 8f, padY = 4f;
-        float w = Math.Max(sz.Width + padX * 2, sz.Height + padY * 2); // at least circular
-        float h = sz.Height + padY * 2;
-        float r = h / 2f; // fully rounded ends
-        var rect = new RectangleF(pos.X - w / 2f, pos.Y - h / 2f, w, h);
-
-        using var shadowPath = SketchRenderer.RoundedRect(
-            new RectangleF(rect.X + 1, rect.Y + 2, rect.Width, rect.Height), r);
+        using var shadowPath = SketchRenderer.RoundedRect(new RectangleF(rect.X + scale, rect.Y + 2 * scale, rect.Width, rect.Height), rect.Height / 2f);
         g.FillPath(StepNumberShadowBrush, shadowPath);
+        using var badge = SketchRenderer.RoundedRect(rect, rect.Height / 2f);
+        g.FillPath(SketchRenderer.GetToolColorBrush(step.Color), badge);
+        g.DrawPath(StepNumberInnerEdgePen, badge);
 
-        using var bgPath = SketchRenderer.RoundedRect(rect, r);
-        g.FillPath(SketchRenderer.GetToolColorBrush(color), bgPath);
-        g.DrawPath(StepNumberInnerEdgePen, bgPath);
-
-        int luma = (color.R * 299 + color.G * 587 + color.B * 114) / 1000;
-        var textBrush = luma > 140 ? StepNumberDarkText : StepNumberLightText;
-        g.DrawString(text, font, textBrush, rect.X + (rect.Width - sz.Width) / 2f, rect.Y + (rect.Height - sz.Height) / 2f);
+        int luma = (step.Color.R * 299 + step.Color.G * 587 + step.Color.B * 114) / 1000;
+        g.DrawString(text, font, luma > 140 ? StepNumberDarkText : StepNumberLightText, rect.X + (rect.Width - textSize.Width) / 2f, rect.Y + (rect.Height - textSize.Height) / 2f);
 
         g.TextRenderingHint = TextRenderingHint.SystemDefault;
         g.SmoothingMode = SmoothingMode.Default;
     }
 
-    private void PaintPlacedMagnifier(Graphics g, Point pos, Rectangle srcRect)
+    private static int GlassSize(Rectangle source, float scale) => (int)Math.Round(source.Width * MagnifierZoom * scale);
+
+    private static Rectangle GetMagnifierGlass(MagnifierAnnotation magnifier) =>
+        new(magnifier.Pos, new Size(GlassSize(magnifier.SrcRect, magnifier.Scale), GlassSize(magnifier.SrcRect, magnifier.Scale)));
+
+    /// <summary>Puts the glass next to the spot it shows, on whichever side has room.</summary>
+    private MagnifierAnnotation CreateMagnifier(Point at)
     {
-        PaintMagnifierAt(g, pos, srcRect, 1f);
+        // The area the tool preview framed; the mouse wheel changes its size.
+        var source = GetMagnifierSourceRect(at);
+        int size = GlassSize(source, 1f), x = at.X + 20, y = at.Y + 20;
+        return new MagnifierAnnotation(new Point(x + size + 6 > _bmpW ? at.X - 20 - size : x, y + size + 6 > _bmpH ? at.Y - 20 - size : y), source);
     }
 
-    private static Rectangle GetMagnifierPaintBounds(Point pos, Rectangle srcRect, Size clientSize)
+    private const int MagnifierZoom = 3;
+
+    private void PaintMagnifierAt(Graphics g, MagnifierAnnotation magnifier)
     {
-        int zoom = 3;
-        int dstSize = srcRect.Width * zoom;
-
-        int px = pos.X + 20;
-        int py = pos.Y + 20;
-        if (!clientSize.IsEmpty)
-        {
-            if (px + dstSize + 6 > clientSize.Width) px = pos.X - 20 - dstSize;
-            if (py + dstSize + 6 > clientSize.Height) py = pos.Y - 20 - dstSize;
-        }
-        else
-        {
-            int spread = dstSize + 34;
-            return new Rectangle(pos.X - spread, pos.Y - spread, spread * 2, spread * 2);
-        }
-
-        var bounds = new Rectangle(px - 4, py - 4, dstSize + 8, dstSize + 8);
-        bounds.Inflate(6, 6);
-        return bounds;
-    }
-
-    private void PaintMagnifierAt(Graphics g, Point pos, Rectangle srcRect, float opacity)
-    {
-        int zoom = 3;
-        int dstSize = srcRect.Width * zoom;
-
-        int px = pos.X + 20;
-        int py = pos.Y + 20;
-        if (px + dstSize + 6 > ClientSize.Width) px = pos.X - 20 - dstSize;
-        if (py + dstSize + 6 > ClientSize.Height) py = pos.Y - 20 - dstSize;
-
-        var dstRect = new Rectangle(px, py, dstSize, dstSize);
+        var srcRect = magnifier.SrcRect;
+        var dstRect = GetMagnifierGlass(magnifier);
+        var (px, py, dstSize) = (dstRect.X, dstRect.Y, dstRect.Width);
+        float zoom = dstSize / (float)srcRect.Width;
 
         var state = g.Save();
         try
@@ -491,24 +445,30 @@ public sealed partial class RegionOverlayForm
             using (var bgPath = new GraphicsPath())
             {
                 bgPath.AddEllipse(new RectangleF(px - 2, py - 2, dstSize + 4, dstSize + 4));
-                var bg = SketchRenderer.GetToolColorBrush(Color.FromArgb((int)(200 * opacity), UiChrome.SurfaceElevated.R, UiChrome.SurfaceElevated.G, UiChrome.SurfaceElevated.B));
+                var bg = SketchRenderer.GetToolColorBrush(Color.FromArgb(200, UiChrome.SurfaceElevated.R, UiChrome.SurfaceElevated.G, UiChrome.SurfaceElevated.B));
                 g.FillPath(bg, bgPath);
             }
 
             using var clipPath = new GraphicsPath();
             clipPath.AddEllipse(dstRect);
-            g.SetClip(clipPath);
+            g.SetClip(clipPath, CombineMode.Intersect);
             g.InterpolationMode = InterpolationMode.NearestNeighbor;
             g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
-            g.DrawImage(_screenshot, dstRect, srcRect, GraphicsUnit.Pixel);
+            var visibleSource = Rectangle.Intersect(srcRect, new Rectangle(0, 0, _bmpW, _bmpH));
+            if (visibleSource.Width > 0 && visibleSource.Height > 0)
+            {
+                var visibleDestination = new RectangleF(
+                    px + (visibleSource.X - srcRect.X) * zoom,
+                    py + (visibleSource.Y - srcRect.Y) * zoom,
+                    visibleSource.Width * zoom, visibleSource.Height * zoom);
+                g.DrawImage(GetSafeScreenshot(), visibleDestination, (RectangleF)visibleSource, GraphicsUnit.Pixel);
+            }
 
-            int ccx = px + dstSize / 2, ccy = py + dstSize / 2;
-            var crossPen = SketchRenderer.GetRoundCapPen(Color.FromArgb((int)(180 * opacity), UiChrome.SurfaceTextPrimary.R, UiChrome.SurfaceTextPrimary.G, UiChrome.SurfaceTextPrimary.B), 1f);
-            g.DrawLine(crossPen, ccx - 8, ccy, ccx + 8, ccy);
-            g.DrawLine(crossPen, ccx, ccy - 8, ccx, ccy + 8);
-
+            PickerMagnifierForm.DrawMagnifierCrosshair(g, px + dstSize / 2f, py + dstSize / 2f);
+            g.Restore(state);
+            state = g.Save();
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            var borderPen = SketchRenderer.GetRoundCapPen(Color.FromArgb((int)(70 * opacity), UiChrome.SurfaceBorderStrong.R, UiChrome.SurfaceBorderStrong.G, UiChrome.SurfaceBorderStrong.B), 1f);
+            var borderPen = SketchRenderer.GetRoundCapPen(Color.FromArgb(70, UiChrome.SurfaceBorderStrong.R, UiChrome.SurfaceBorderStrong.G, UiChrome.SurfaceBorderStrong.B), 1f);
             g.DrawPath(borderPen, clipPath);
         }
         finally

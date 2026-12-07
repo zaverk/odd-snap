@@ -12,6 +12,8 @@ internal static partial class User32
     public const uint MOD_WIN = 0x0008;
     public const uint MOD_NOREPEAT = 0x4000;
     public const uint VK_SNAPSHOT = 0x2C;
+    public const uint VK_PAUSE = 0x13;
+    public const uint VK_SCROLL = 0x91;
     public const uint VK_ESCAPE = 0x1B;
     public const int VK_SHIFT = 0x10;
     public const int VK_CONTROL = 0x11;
@@ -24,6 +26,7 @@ internal static partial class User32
     public const int SRCCOPY = 0x00CC0020;
     public const int CAPTUREBLT = 0x40000000;
     public const int WH_KEYBOARD_LL = 13;
+    public const int WH_MOUSE_LL = 14;
     public const int WM_KEYDOWN = 0x0100;
     public const int WM_SYSKEYDOWN = 0x0104;
 
@@ -45,6 +48,7 @@ internal static partial class User32
     public const uint GA_ROOTOWNER = 3;
     public const uint GA_ROOT = 2;
     public const uint GW_HWNDNEXT = 2;
+    public const uint GW_HWNDPREV = 3;
     public const uint MONITOR_DEFAULTTONEAREST = 2;
 
     public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
@@ -154,6 +158,10 @@ internal static partial class User32
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]
     public static partial bool SetForegroundWindow(IntPtr hWnd);
+
+    [LibraryImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static partial bool EnableWindow(IntPtr hWnd, [MarshalAs(UnmanagedType.Bool)] bool enable);
 
     [LibraryImport("user32.dll")]
     [return: MarshalAs(UnmanagedType.Bool)]

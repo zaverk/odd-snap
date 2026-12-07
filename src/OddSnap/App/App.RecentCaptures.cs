@@ -38,7 +38,13 @@ public partial class App
             {
                 if (action == RecentCaptureAction.Edit)
                 {
-                    OpenImageEditor(entry.FilePath);
+                    if (!TryOpenEditor(entry))
+                        return RunRecentCaptureAction(history, entry, RecentCaptureAction.Open);
+                    return Task.CompletedTask;
+                }
+                if (action == RecentCaptureAction.Float)
+                {
+                    PinCapture(entry.FilePath);
                     return Task.CompletedTask;
                 }
                 return RunRecentCaptureAction(history, entry, action);
