@@ -56,15 +56,32 @@ jobs:
         shell: pwsh
         run: |
           # Video recording needs ffmpeg.exe next to OddSnap.exe; ship it so users never see "FFmpeg not found".
+          $ProgressPreference = 'SilentlyContinue'
           $zip = Join-Path $env:RUNNER_TEMP 'ffmpeg.zip'
           $dir = Join-Path $env:RUNNER_TEMP 'ffmpeg'
-          Invoke-WebRequest -Uri 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip' -OutFile $zip
+          $urls = @(
+            'https://github.com/GyanD/codexffmpeg/releases/download/9.1/ffmpeg-9.1-essentials_build.zip',
+            'https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip'
+          )
+          $downloaded = $false
+          foreach ($url in $urls) {
+            try {
+              Write-Host "Downloading $url"
+              Invoke-WebRequest -Uri $url -OutFile $zip -MaximumRetryCount 3 -RetryIntervalSec 5
+              $downloaded = $true
+              break
+            } catch {
+              Write-Warning "Download failed: $($_.Exception.Message)"
+            }
+          }
+          if (-not $downloaded) { throw "Could not download FFmpeg." }
           Expand-Archive -Path $zip -DestinationPath $dir -Force
           $exe = Get-ChildItem $dir -Recurse -Filter ffmpeg.exe | Select-Object -First 1
           if (-not $exe) { throw "ffmpeg.exe was not found in the downloaded archive." }
           Copy-Item $exe.FullName publish/ffmpeg.exe -Force
-          & publish/ffmpeg.exe -hide_banner -version | Select-Object -First 1
+          $versionText = & publish/ffmpeg.exe -hide_banner -version
           if ($LASTEXITCODE -ne 0) { throw "Bundled ffmpeg.exe does not run." }
+          Write-Host ($versionText | Select-Object -First 1)
 
       - name: Build Velopack package
         shell: pwsh
