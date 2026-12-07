@@ -19,6 +19,8 @@ internal sealed record ToastSpec
     public string? FilePath { get; init; }
     public string? ClickActionUrl { get; init; }
     public string? ClickActionLabel { get; init; }
+    /// <summary>Runs when the toast is clicked, before any link or file action.</summary>
+    public Action? ClickAction { get; init; }
     public bool PlayCaptureSound { get; init; }
     public bool PlayErrorSound { get; init; }
     public bool SuppressSound { get; init; }

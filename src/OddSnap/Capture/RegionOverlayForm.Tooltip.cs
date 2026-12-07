@@ -56,6 +56,12 @@ public sealed partial class RegionOverlayForm
                 text += "\n" + Services.LocalizationService.Translate("Scroll to change the width.");
             else if (tool.Id == "magnifier")
                 text += "\n" + Services.LocalizationService.Translate("Scroll to change the magnified area.");
+            else if (IsCursorTool(tool))
+                text += "\n" + GetCursorToolHint();
+        }
+        else if (button == ConfirmButtonIndex)
+        {
+            text += "\n" + Services.LocalizationService.Translate("Press Ctrl+C to copy the image instead.");
         }
 
         return text;

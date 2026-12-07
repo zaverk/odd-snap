@@ -288,6 +288,52 @@ public static class ScreenCapture
         }
     }
 
+    /// <summary>
+    /// Copies the current mouse cursor as an image, with its top-left corner relative to
+    /// <paramref name="captureBounds"/>, so a capture can add or leave out the cursor later.
+    /// Returns null when the cursor is hidden or outside the bounds.
+    /// </summary>
+    public static (Bitmap Image, Point Location)? TryCaptureCursor(Rectangle captureBounds)
+    {
+        var cursorInfo = new User32.CURSORINFO
+        {
+            cbSize = Marshal.SizeOf<User32.CURSORINFO>()
+        };
+
+        if (!User32.GetCursorInfo(ref cursorInfo))
+            return null;
+
+        if ((cursorInfo.flags & User32.CURSOR_SHOWING) == 0 || cursorInfo.hCursor == IntPtr.Zero)
+            return null;
+
+        if (cursorInfo.ptScreenPos.X < captureBounds.Left || cursorInfo.ptScreenPos.X >= captureBounds.Right ||
+            cursorInfo.ptScreenPos.Y < captureBounds.Top || cursorInfo.ptScreenPos.Y >= captureBounds.Bottom)
+            return null;
+
+        if (!User32.GetIconInfo(cursorInfo.hCursor, out var iconInfo))
+            return null;
+
+        try
+        {
+            using var cursorIcon = (System.Drawing.Icon)System.Drawing.Icon.FromHandle(cursorInfo.hCursor).Clone();
+            var image = cursorIcon.ToBitmap();
+            int x = cursorInfo.ptScreenPos.X - captureBounds.X - (int)iconInfo.xHotspot;
+            int y = cursorInfo.ptScreenPos.Y - captureBounds.Y - (int)iconInfo.yHotspot;
+            return (image, new Point(x, y));
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            if (iconInfo.hbmMask != IntPtr.Zero)
+                Gdi32.DeleteObject(iconInfo.hbmMask);
+            if (iconInfo.hbmColor != IntPtr.Zero)
+                Gdi32.DeleteObject(iconInfo.hbmColor);
+        }
+    }
+
     private static void DrawCursor(Bitmap bitmap, Rectangle captureBounds)
     {
         var cursorInfo = new User32.CURSORINFO

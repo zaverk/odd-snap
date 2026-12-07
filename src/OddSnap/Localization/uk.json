@@ -2171,5 +2171,14 @@
   "Hide all toasts, screenshot previews included. Errors are still shown.": "Приховувати всі спливні сповіщення, зокрема прев'ю знімків. Помилки все одно показуються.",
   "Hold Alt to fill. Scroll to change the width.": "Затисніть Alt, щоб залити. Коліщатко миші змінює товщину.",
   "Scroll to change the width.": "Коліщатко миші змінює товщину.",
-  "Scroll to change the magnified area.": "Коліщатко миші змінює збільшувану область."
+  "Scroll to change the magnified area.": "Коліщатко миші змінює збільшувану область.",
+  "Upload and copy link (Enter)": "Завантажити й скопіювати посилання (Enter)",
+  "Press Ctrl+C to copy the image instead.": "Ctrl+C — скопіювати саме зображення.",
+  "Image copied": "Зображення скопійовано",
+  "Turn on saving screenshots in Settings so Enter can upload them and copy a link.": "Увімкніть збереження знімків у налаштуваннях, щоб Enter завантажував їх і копіював посилання.",
+  "Choose an upload destination in Settings -> Uploads so Enter copies a link.": "Виберіть сервіс завантаження в Налаштування → Завантаження, щоб Enter копіював посилання.",
+  "Undo the cut out to change this.": "Скасуйте вирізання, щоб змінити це.",
+  "The cursor is in the capture.": "Курсор потрапить у знімок.",
+  "The cursor is left out of the capture.": "Курсора в знімку не буде.",
+  "Click to open Settings and install it.": "Натисніть, щоб відкрити налаштування й установити."
 }

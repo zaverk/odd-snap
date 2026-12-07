@@ -1696,6 +1696,19 @@ public partial class ToastWindow : Window
         if (_isDragging)
             return;
 
+        if (_spec.ClickAction is { } clickAction)
+        {
+            try
+            {
+                clickAction();
+            }
+            catch (Exception ex)
+            {
+                AppDiagnostics.LogWarning("toast.click-action", $"Toast click action failed: {ex.Message}", ex);
+            }
+            return;
+        }
+
         if (!string.IsNullOrWhiteSpace(_spec.ClickActionUrl))
         {
             try

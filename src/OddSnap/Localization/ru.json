@@ -2171,5 +2171,14 @@
   "Hide all toasts, screenshot previews included. Errors are still shown.": "Скрывать все всплывающие уведомления, включая превью скриншотов. Ошибки всё равно показываются.",
   "Hold Alt to fill. Scroll to change the width.": "Зажмите Alt, чтобы залить. Колесо мыши меняет толщину.",
   "Scroll to change the width.": "Колесо мыши меняет толщину.",
-  "Scroll to change the magnified area.": "Колесо мыши меняет увеличиваемую область."
+  "Scroll to change the magnified area.": "Колесо мыши меняет увеличиваемую область.",
+  "Upload and copy link (Enter)": "Загрузить и скопировать ссылку (Enter)",
+  "Press Ctrl+C to copy the image instead.": "Ctrl+C — скопировать само изображение.",
+  "Image copied": "Изображение скопировано",
+  "Turn on saving screenshots in Settings so Enter can upload them and copy a link.": "Включите сохранение скриншотов в настройках, чтобы Enter загружал их и копировал ссылку.",
+  "Choose an upload destination in Settings -> Uploads so Enter copies a link.": "Выберите сервис загрузки в Настройки → Загрузки, чтобы Enter копировал ссылку.",
+  "Undo the cut out to change this.": "Отмените вырезание, чтобы изменить это.",
+  "The cursor is in the capture.": "Курсор попадёт в снимок.",
+  "The cursor is left out of the capture.": "Курсора в снимке не будет.",
+  "Click to open Settings and install it.": "Нажмите, чтобы открыть настройки и установить."
 }

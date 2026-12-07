@@ -549,7 +549,7 @@ public sealed partial class RegionOverlayForm : Form
         if (_regionEditing)
         {
             _toolbarIcons[idx] = "check";
-            _toolbarLabels[idx] = LocalizationService.Translate("Capture (Enter)");
+            _toolbarLabels[idx] = LocalizationService.Translate("Upload and copy link (Enter)");
             _toolbarToolIds[idx] = "confirm";
             _toolbarModes[idx] = null;
             idx++;
@@ -654,7 +654,7 @@ public sealed partial class RegionOverlayForm : Form
             if (!known.TryGetValue(id, out var tool) || !seen.Add(tool.Id))
                 continue;
 
-            if (tool.Mode is null || enabled.Contains(tool.Id))
+            if (IsToolbarItemAvailable(tool, enabled))
                 result.Add(tool);
         }
 
@@ -663,11 +663,18 @@ public sealed partial class RegionOverlayForm : Form
             if (!seen.Add(tool.Id))
                 continue;
 
-            if (tool.Mode is null || enabled.Contains(tool.Id))
+            if (IsToolbarItemAvailable(tool, enabled))
                 result.Add(tool);
         }
 
         return result.ToArray();
+    }
+
+    private bool IsToolbarItemAvailable(ToolDef tool, HashSet<string> enabled)
+    {
+        if (IsCursorTool(tool))
+            return HasCursorToggle && enabled.Contains(tool.Id);
+        return tool.Mode is null || enabled.Contains(tool.Id);
     }
 
     private HashSet<string> GetPinnedToolbarIds() =>

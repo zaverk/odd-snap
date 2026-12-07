@@ -611,7 +611,10 @@ public sealed partial class RegionOverlayForm
     protected override void Dispose(bool disposing)
     {
         if (disposing)
+        {
             DisposeCutOutBitmaps();
+            DisposeCapturedCursor();
+        }
         if (disposing)
         {
             if (_currentOverlay == this)

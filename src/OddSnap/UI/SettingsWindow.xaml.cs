@@ -364,6 +364,21 @@ public partial class SettingsWindow : Window
     private static string GetUpscaleModelJobKey(LocalUpscaleEngine engine)
         => $"runtime:upscale-model:{engine}";
 
+    /// <summary>Shows the About page, where updates are checked and installed.</summary>
+    public void OpenAboutTab()
+    {
+        if (!Dispatcher.CheckAccess())
+        {
+            _ = TryPostToSettingsDispatcher(
+                OpenAboutTab,
+                DispatcherPriority.Background,
+                "settings.open-about-post");
+            return;
+        }
+
+        SelectMainTab(AboutTab);
+    }
+
     public void OpenHistoryFromTray()
     {
         if (!Dispatcher.CheckAccess())

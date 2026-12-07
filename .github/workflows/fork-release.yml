@@ -1,0 +1,108 @@
+name: Fork release
+
+# Every commit on main becomes a release of this fork. Installed copies check this
+# repository's latest release, show "Update available" and install it from Settings -> About.
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: fork-release
+  cancel-in-progress: false
+
+jobs:
+  release:
+    # Only the fork publishes these releases.
+    if: github.repository == 'zaverk/odd-snap'
+    runs-on: windows-latest
+    name: Test, package and release (win-x64)
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 9
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '9.0.x'
+
+      - name: Run tests
+        run: dotnet test src/OddSnap.Tests/OddSnap.Tests.csproj -c Debug
+
+      - name: Pick version
+        id: version
+        shell: pwsh
+        run: |
+          # Grows with every run, so each commit is newer than the last one.
+          $version = "0.10.${{ github.run_number }}"
+          Add-Content -Path $env:GITHUB_OUTPUT -Value "version=$version" -Encoding utf8
+
+      - name: Publish
+        run: >
+          dotnet publish src/OddSnap/OddSnap.csproj
+          -c Release
+          -r win-x64
+          --self-contained true
+          -p:PublishSingleFile=true
+          -p:Version=${{ steps.version.outputs.version }}
+          -o publish
+
+      - name: Build Velopack package
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk --version 0.0.1298
+          $env:PATH += ";$env:USERPROFILE\.dotnet\tools"
+          vpk pack `
+            --packId JasperDevs.OddSnap `
+            --packVersion ${{ steps.version.outputs.version }} `
+            --packDir publish `
+            --mainExe OddSnap.exe `
+            --packTitle OddSnap `
+            --packAuthors jasperdevs `
+            --icon src/OddSnap/Assets/oddsnap.ico `
+            --channel win-x64 `
+            --runtime win-x64 `
+            --releaseNotes docs/CHANGELOG.md `
+            --outputDir vpk
+          if ($LASTEXITCODE -ne 0) { throw "vpk pack failed." }
+          foreach ($pattern in '*-Setup.exe', '*-full.nupkg', 'RELEASES-*', 'releases.*.json') {
+            if (-not (Get-ChildItem vpk -Filter $pattern | Select-Object -First 1)) {
+              throw "Expected Velopack output '$pattern' was not found."
+            }
+          }
+
+      - name: Build release notes
+        shell: pwsh
+        env:
+          COMMIT_MESSAGE: ${{ github.event.head_commit.message }}
+        run: |
+          $message = if ([string]::IsNullOrWhiteSpace($env:COMMIT_MESSAGE)) { "Manual build of $env:GITHUB_SHA" } else { $env:COMMIT_MESSAGE }
+          $body = @(
+            "Built from $env:GITHUB_SHA.",
+            "",
+            $message,
+            "",
+            "Install with **JasperDevs.OddSnap-win-x64-Setup.exe**. Installed copies update themselves from Settings -> About."
+          ) -join "`n"
+          Set-Content -Path release-notes.md -Value $body -Encoding utf8
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.version }}
+          target_commitish: ${{ github.sha }}
+          name: OddSnap v${{ steps.version.outputs.version }}
+          body_path: release-notes.md
+          make_latest: true
+          files: |
+            vpk/*-Setup.exe
+            vpk/*-Portable.zip
+            vpk/*-full.nupkg
+            vpk/RELEASES-*
+            vpk/releases.*.json
+            vpk/assets.*.json

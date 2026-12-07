@@ -136,4 +136,28 @@ public class SelectionEditGeometryTests
         var rect = SelectionEditGeometry.GetAnchoredToolbarRect(nearLeft, Screen, 600, 40, vertical: false, gap: 8);
         Assert.Equal(8, rect.X);
     }
+
+    [Theory]
+    [InlineData(20, 300, SelectionEditGeometry.Left)]
+    [InlineData(900, 300, SelectionEditGeometry.Right)]
+    [InlineData(300, 50, SelectionEditGeometry.Top)]
+    [InlineData(300, 900, SelectionEditGeometry.Bottom)]
+    [InlineData(20, 50, SelectionEditGeometry.TopLeft)]
+    [InlineData(900, 50, SelectionEditGeometry.TopRight)]
+    [InlineData(900, 900, SelectionEditGeometry.BottomRight)]
+    [InlineData(20, 900, SelectionEditGeometry.BottomLeft)]
+    [InlineData(300, 300, SelectionEditGeometry.None)]
+    [InlineData(500, 300, SelectionEditGeometry.Right)] // just past the right edge
+    public void HitTestOutside_PicksTheEdgeOrCornerFacingThePoint(int x, int y, int expected)
+    {
+        Assert.Equal(expected, SelectionEditGeometry.HitTestOutside(Selection, new Point(x, y)));
+    }
+
+    [Fact]
+    public void DragFromLeftOfSelection_StretchesTheLeftEdge()
+    {
+        int handle = SelectionEditGeometry.HitTestOutside(Selection, new Point(20, 300));
+        var adjusted = SelectionEditGeometry.Adjust(Selection, handle, -50, 0, Screen);
+        Assert.Equal(Rectangle.FromLTRB(50, 200, 500, 500), adjusted);
+    }
 }

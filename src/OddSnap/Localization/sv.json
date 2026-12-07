@@ -2171,5 +2171,14 @@
   "Hide all toasts, screenshot previews included. Errors are still shown.": "Hide all toasts, screenshot previews included. Errors are still shown.",
   "Hold Alt to fill. Scroll to change the width.": "Hold Alt to fill. Scroll to change the width.",
   "Scroll to change the width.": "Scroll to change the width.",
-  "Scroll to change the magnified area.": "Scroll to change the magnified area."
+  "Scroll to change the magnified area.": "Scroll to change the magnified area.",
+  "Upload and copy link (Enter)": "Upload and copy link (Enter)",
+  "Press Ctrl+C to copy the image instead.": "Press Ctrl+C to copy the image instead.",
+  "Image copied": "Image copied",
+  "Turn on saving screenshots in Settings so Enter can upload them and copy a link.": "Turn on saving screenshots in Settings so Enter can upload them and copy a link.",
+  "Choose an upload destination in Settings -> Uploads so Enter copies a link.": "Choose an upload destination in Settings -> Uploads so Enter copies a link.",
+  "Undo the cut out to change this.": "Undo the cut out to change this.",
+  "The cursor is in the capture.": "The cursor is in the capture.",
+  "The cursor is left out of the capture.": "The cursor is left out of the capture.",
+  "Click to open Settings and install it.": "Click to open Settings and install it."
 }

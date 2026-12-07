@@ -96,6 +96,32 @@ public static class SelectionEditGeometry
     }
 
     /// <summary>
+    /// For a point outside the selection, the edge or corner a drag from there resizes:
+    /// left of the selection is the left edge, above-left is the top-left corner, and so on.
+    /// Returns <see cref="None"/> inside the selection.
+    /// </summary>
+    public static int HitTestOutside(Rectangle selection, Point point)
+    {
+        if (selection.Width <= 0 || selection.Height <= 0)
+            return None;
+
+        bool left = point.X < selection.Left;
+        bool right = point.X >= selection.Right;
+        bool top = point.Y < selection.Top;
+        bool bottom = point.Y >= selection.Bottom;
+
+        if (top && left) return TopLeft;
+        if (top && right) return TopRight;
+        if (bottom && right) return BottomRight;
+        if (bottom && left) return BottomLeft;
+        if (top) return Top;
+        if (bottom) return Bottom;
+        if (left) return Left;
+        if (right) return Right;
+        return None;
+    }
+
+    /// <summary>
     /// Like <see cref="HitTest"/> but only the eight handle squares count (no edges, no inside),
     /// so drawing tools can start a stroke right next to the selection frame.
     /// </summary>

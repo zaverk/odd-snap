@@ -102,6 +102,12 @@ public sealed partial class RegionOverlayForm
 
     private void ActivateToolbarItem(ToolDef tool)
     {
+        if (IsCursorTool(tool))
+        {
+            ToggleCapturedCursor();
+            return;
+        }
+
         if (tool.Mode is { } mode)
         {
             SetMode(mode, tool.Id);
