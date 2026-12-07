@@ -21,7 +21,7 @@ public sealed partial class RegionOverlayForm
         {
             CloseCaptureMagnifier();
             if (btn == BtnCount - 1) { Cancel(); return; }     // close
-            if (btn == ConfirmButtonIndex) { ConfirmRegionEditing(); return; } // capture the edited selection
+            if (btn == ConfirmButtonIndex) { ConfirmRegionEditing(CaptureFinishIntent.Upload); return; } // upload the edited selection, like Enter
             if (btn == ColorButtonIndex) { ToggleColorPicker(); return; } // color dot
             if (_moreButtonIndex >= 0 && btn == _moreButtonIndex)
             {

@@ -1,3 +1,4 @@
+- While a selection is open, Enter or the check button uploads it and copies the link, and Ctrl+C copies the image. Without an upload destination, Enter copies the image instead.
 - Turn on Turn off notifications in Notifications settings to hide every toast, screenshot previews included. Error messages still appear.
 - Arrows, curved arrows, drawing, lines, rectangles and circles have adjustable widths: scroll over the screen while the tool is active, or drag the width slider in the color popup. Each tool remembers its width.
 - Hold Alt while drawing a rectangle or circle to fill it.

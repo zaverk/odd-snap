@@ -12,7 +12,7 @@ namespace OddSnap;
 
 public partial class App
 {
-    private void HandleCaptureResult(Bitmap result, bool useAiRedirect = false)
+    private void HandleCaptureResult(Bitmap result, bool useAiRedirect = false, CaptureFinishIntent intent = CaptureFinishIntent.Default)
     {
         var settings = _settingsService!.Settings;
         var ext = CaptureOutputService.GetExtension(settings.CaptureImageFormat);
@@ -52,19 +52,32 @@ public partial class App
 
                 var persisted = task.Result;
                 var action = NormalizeAfterCaptureAction(settings.AfterCapture);
-                var copyRequested = ShouldCopyAfterCapture(action);
+                // Enter asks for a link; without a usable upload destination the image is copied instead.
+                bool uploadRequested = intent == CaptureFinishIntent.Upload;
+                bool canUploadForLink = uploadRequested && CanUploadForLink(settings, persisted.FilePath);
+                var copyRequested = intent switch
+                {
+                    CaptureFinishIntent.Copy => true,
+                    CaptureFinishIntent.Upload => !canUploadForLink,
+                    _ => ShouldCopyAfterCapture(action)
+                };
                 var clipboardPayload = PrepareCaptureClipboardPayload(persisted.Output, persisted.FilePath, copyRequested, out var clipboardPrepareError);
                 if (!TryPostToAppDispatcher(() =>
                 {
-                    if (copyRequested)
-                        TryCopyCaptureOutputToClipboard(persisted.Output, persisted.FilePath, clipboardPayload, clipboardPrepareError);
+                    bool copied = copyRequested
+                        && TryCopyCaptureOutputToClipboard(persisted.Output, persisted.FilePath, clipboardPayload, clipboardPrepareError);
                     ResetCapturing();
 
-                    bool willAiRedirect = useAiRedirect && persisted.FilePath != null;
-                    bool willUpload = !willAiRedirect && UploadService.ShouldUploadScreenshot(
-                        settings,
-                        hasFilePath: persisted.FilePath != null,
-                        useAiRedirect: useAiRedirect);
+                    bool willAiRedirect = intent == CaptureFinishIntent.Default && useAiRedirect && persisted.FilePath != null;
+                    bool willUpload = !willAiRedirect && intent switch
+                    {
+                        CaptureFinishIntent.Upload => canUploadForLink,
+                        CaptureFinishIntent.Copy => false,
+                        _ => UploadService.ShouldUploadScreenshot(
+                            settings,
+                            hasFilePath: persisted.FilePath != null,
+                            useAiRedirect: useAiRedirect)
+                    };
 
                     if (willAiRedirect)
                     {
@@ -76,6 +89,13 @@ public partial class App
                         // Don't show preview toast yet — upload handler will show result
                         persisted.Output.Dispose();
                         _ = UploadFileAsync(persisted.FilePath!, "Screenshot", persisted.HistoryEntry);
+                    }
+                    else if (uploadRequested)
+                    {
+                        // Enter without a usable upload destination: the image was copied instead.
+                        persisted.Output.Dispose();
+                        if (copied)
+                            ShowUploadForLinkUnavailable(persisted.FilePath);
                     }
                     else
                     {
@@ -98,6 +118,19 @@ public partial class App
                     ResetCapturingWithoutUiRestore();
                 }
             }, TaskScheduler.Default);
+    }
+
+    /// <summary>Whether Enter can upload this capture to a host that returns a link.</summary>
+    private static bool CanUploadForLink(AppSettings settings, string? filePath)
+        => filePath != null
+           && settings.ImageUploadDestination is not (UploadDestination.None or UploadDestination.AiChat);
+
+    private static void ShowUploadForLinkUnavailable(string? filePath)
+    {
+        var body = filePath == null
+            ? "Turn on saving screenshots in Settings so Enter can upload them and copy a link."
+            : "Choose an upload destination in Settings -> Uploads so Enter copies a link.";
+        ToastWindow.Show(ToastSpec.Standard("Image copied", body, filePath) with { SuppressSound = true });
     }
 
     private void HandleStickerResult(Bitmap result, string providerName)

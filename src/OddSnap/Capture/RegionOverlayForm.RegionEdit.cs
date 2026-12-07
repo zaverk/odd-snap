@@ -34,6 +34,10 @@ public sealed partial class RegionOverlayForm
     /// <summary>True while a selection is shown with handles and waits for confirmation.</summary>
     internal bool IsRegionEditing => _regionEditing;
 
+    /// <summary>How the user finished the last capture: Enter uploads, Ctrl+C copies.</summary>
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public CaptureFinishIntent FinishIntent { get; private set; } = CaptureFinishIntent.Default;
+
     private int ConfirmButtonIndex => _regionEditing ? BtnCount - 3 : -1;
 
     private static int RegionHandleTolerance => Math.Max(4, UiChrome.ScaleInt(WindowsHandleRenderer.HitSize) / 2);
@@ -86,7 +90,7 @@ public sealed partial class RegionOverlayForm
     }
 
     /// <summary>Captures the edited selection (with every annotation drawn so far).</summary>
-    private void ConfirmRegionEditing()
+    private void ConfirmRegionEditing(CaptureFinishIntent intent = CaptureFinishIntent.Default)
     {
         if (!_regionEditing || _cancelRequested)
             return;
@@ -102,6 +106,7 @@ public sealed partial class RegionOverlayForm
         if (selection.Width <= 2 || selection.Height <= 2)
             return;
 
+        FinishIntent = intent;
         RegionSelected?.Invoke(selection);
     }
 

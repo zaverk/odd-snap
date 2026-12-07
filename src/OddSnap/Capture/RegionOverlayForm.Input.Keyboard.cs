@@ -34,12 +34,21 @@ public sealed partial class RegionOverlayForm
             return;
         }
 
-        // Editing a selection: Enter captures it (text entry handles its own Enter).
+        // Editing a selection: Enter uploads it and copies the link (text entry handles its own Enter).
         if (e.KeyCode == Keys.Enter && _regionEditing && !_isTyping)
         {
             e.SuppressKeyPress = true;
             e.Handled = true;
-            ConfirmRegionEditing();
+            ConfirmRegionEditing(CaptureFinishIntent.Upload);
+            return;
+        }
+
+        // Editing a selection: Ctrl+C copies the image to the clipboard.
+        if (e.KeyCode == Keys.C && e.Control && !e.Shift && !e.Alt && _regionEditing && !_isTyping)
+        {
+            e.SuppressKeyPress = true;
+            e.Handled = true;
+            ConfirmRegionEditing(CaptureFinishIntent.Copy);
             return;
         }
 

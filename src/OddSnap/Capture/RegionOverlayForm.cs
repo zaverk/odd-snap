@@ -549,7 +549,7 @@ public sealed partial class RegionOverlayForm : Form
         if (_regionEditing)
         {
             _toolbarIcons[idx] = "check";
-            _toolbarLabels[idx] = LocalizationService.Translate("Capture (Enter)");
+            _toolbarLabels[idx] = LocalizationService.Translate("Upload and copy link (Enter)");
             _toolbarToolIds[idx] = "confirm";
             _toolbarModes[idx] = null;
             idx++;

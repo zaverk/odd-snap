@@ -547,7 +547,7 @@ public partial class App
                         AppDiagnostics.LogWarning("capture.last-region-save", $"Could not persist the last capture region: {ex.Message}", ex);
                     }
                 }
-                HandleCaptureOrOpenEditor(cropped, useAiRedirect, isEditor);
+                HandleCaptureOrOpenEditor(cropped, useAiRedirect, isEditor, overlay.FinishIntent);
             };
 
             overlay.FreeformSelected += fbmp =>
@@ -801,11 +801,16 @@ public partial class App
     /// Saves a capture, or (with "Open editor after capture" on) opens it in the editor first.
     /// Editor results are always saved directly.
     /// </summary>
-    private void HandleCaptureOrOpenEditor(Bitmap result, bool useAiRedirect, bool fromEditor)
+    private void HandleCaptureOrOpenEditor(
+        Bitmap result,
+        bool useAiRedirect,
+        bool fromEditor,
+        CaptureFinishIntent intent = CaptureFinishIntent.Default)
     {
-        if (fromEditor || !_settingsService!.Settings.OpenEditorAfterCapture)
+        // Enter (upload) and Ctrl+C (copy) finish the capture without opening the editor.
+        if (fromEditor || intent != CaptureFinishIntent.Default || !_settingsService!.Settings.OpenEditorAfterCapture)
         {
-            HandleCaptureResult(result, useAiRedirect);
+            HandleCaptureResult(result, useAiRedirect, intent);
             return;
         }
 
