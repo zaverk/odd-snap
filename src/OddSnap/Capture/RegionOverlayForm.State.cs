@@ -92,7 +92,7 @@ public sealed partial class RegionOverlayForm
 
             _toolHotkeysById[tool.Id] = (mod, key);
 
-            if (tool.Group == 1 && tool.Mode.HasValue)
+            if (tool.Group == 1 && (tool.Mode.HasValue || IsCursorTool(tool)))
                 _annotationHotkeysByChord.TryAdd((mod, key), tool);
         }
     }

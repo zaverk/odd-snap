@@ -21,7 +21,7 @@ public partial class App
         UninstallService.SetStartupEntry(enabled);
     }
 
-    private void ShowSettings(bool openHistory = false)
+    private void ShowSettings(bool openHistory = false, bool openAbout = false)
     {
         if (Volatile.Read(ref _isShuttingDown) != 0)
             return;
@@ -31,11 +31,15 @@ public partial class App
             RestoreAndActivateSettingsWindow(existing);
             if (openHistory)
                 existing.OpenHistoryFromTray();
+            else if (openAbout)
+                existing.OpenAboutTab();
             return;
         }
 
         if (openHistory)
             Interlocked.Exchange(ref _openHistoryWhenSettingsReady, 1);
+        else if (openAbout)
+            Interlocked.Exchange(ref _openAboutWhenSettingsReady, 1);
 
         if (Interlocked.CompareExchange(ref _settingsWindowOpening, 1, 0) != 0)
             return;
@@ -66,7 +70,10 @@ public partial class App
                         }
 
                         var shouldOpenHistory = Interlocked.Exchange(ref _openHistoryWhenSettingsReady, 0) != 0;
+                        var shouldOpenAbout = Interlocked.Exchange(ref _openAboutWhenSettingsReady, 0) != 0;
                         ShowSettingsWindow(historyService, imageSearchIndexService, shouldOpenHistory);
+                        if (shouldOpenAbout && !shouldOpenHistory)
+                            _settingsWindow?.OpenAboutTab();
                     }
                     catch (Exception ex)
                     {
@@ -251,7 +258,10 @@ public partial class App
                 : $"{result.LatestVersionLabel} is ready: {result.AssetName}";
 
             _ = TryPostToAppDispatcher(
-                () => ToastWindow.Show("Update available", detail),
+                () => ToastWindow.Show(ToastSpec.Standard("Update available", detail + "\n" + LocalizationService.Translate("Click to open Settings and install it.")) with
+                {
+                    ClickAction = () => ShowSettings(openAbout: true)
+                }),
                 DispatcherPriority.Background,
                 "lifecycle.update-available-post");
         }

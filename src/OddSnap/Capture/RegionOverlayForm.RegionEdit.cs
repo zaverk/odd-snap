@@ -66,11 +66,26 @@ public sealed partial class RegionOverlayForm
         _regionEditing = true;
         _isRegionAdjusting = false;
         _regionAdjustHandle = SelectionEditGeometry.None;
+        SelectDefaultRegionEditTool();
 
         // The outside of the selection is dimmed now, so the whole surface changes.
         Invalidate();
         RefreshToolbar();
         QueueToolbarReady();
+    }
+
+    /// <summary>
+    /// A finished selection is ready to annotate: the arrow tool replaces the selection tool
+    /// (when the arrow is enabled), so a drag inside the selection draws an arrow at once.
+    /// </summary>
+    private void SelectDefaultRegionEditTool()
+    {
+        if (_mode is not (CaptureMode.Rectangle or CaptureMode.Center))
+            return;
+
+        var arrow = _visibleTools.FirstOrDefault(t => t.Mode == CaptureMode.Arrow);
+        if (arrow is not null)
+            SetTool(arrow);
     }
 
     /// <summary>Leaves the edit state without capturing (a new selection is about to start).</summary>
@@ -153,9 +168,17 @@ public sealed partial class RegionOverlayForm
 
         // With the selection tool the whole frame resizes and the inside moves; with a
         // drawing tool only the handles do, so strokes can start next to the frame.
-        return _mode == CaptureMode.Rectangle
+        int handle = _mode == CaptureMode.Rectangle
             ? SelectionEditGeometry.HitTest(_selectionRect, p, RegionHandleTolerance, allowMove: true)
             : SelectionEditGeometry.HitTestHandles(_selectionRect, p, RegionHandleTolerance);
+
+        // Anywhere outside the selection resizes the nearest edge or corner (left of it
+        // stretches the left edge), so a drag there never starts a new selection.
+        if (handle != SelectionEditGeometry.None)
+            return handle;
+        return IsPointInOverlayUi(p)
+            ? SelectionEditGeometry.None
+            : SelectionEditGeometry.HitTestOutside(_selectionRect, p);
     }
 
     private bool TryBeginRegionAdjust(Point p)

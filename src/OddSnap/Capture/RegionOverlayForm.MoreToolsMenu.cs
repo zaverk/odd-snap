@@ -154,7 +154,7 @@ public sealed partial class RegionOverlayForm
         var settings = SettingsService.LoadStatic();
         foreach (var tool in _flyoutTools)
         {
-            bool active = string.Equals(_activeToolId, tool.Id, StringComparison.OrdinalIgnoreCase);
+            bool active = IsCursorTool(tool) ? _cursorShown : string.Equals(_activeToolId, tool.Id, StringComparison.OrdinalIgnoreCase);
             var (mod, key) = settings?.GetToolHotkey(tool.Id) ?? (0u, 0u);
             var item = WindowsMenuRenderer.Item(
                 LocalizationService.Translate(tool.Label),

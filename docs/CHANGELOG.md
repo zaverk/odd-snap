@@ -1,3 +1,7 @@
+- Updates come from this fork: every commit on main is released automatically, and clicking Update available opens Settings at About to install it.
+- Fixed the Show cursor tool not changing the frozen screen until something else was drawn.
+- A finished selection opens with the Arrow tool ready, so you can draw inside it at once. Drag anywhere outside the selection to stretch the nearest edge or corner.
+- The new Show cursor tool adds the mouse cursor to the capture or leaves it out while the overlay is open, and sets Show cursor for later captures. Turn it on in Tools settings, and pin it to the toolbar or keep it under More tools.
 - While a selection is open, Enter or the check button uploads it and copies the link, and Ctrl+C copies the image. Without an upload destination, Enter copies the image instead.
 - Turn on Turn off notifications in Notifications settings to hide every toast, screenshot previews included. Error messages still appear.
 - Arrows, curved arrows, drawing, lines, rectangles and circles have adjustable widths: scroll over the screen while the tool is active, or drag the width slider in the color popup. Each tool remembers its width.

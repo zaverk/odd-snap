@@ -456,6 +456,7 @@ public partial class App
     private void RunOverlayCaptureSession(CaptureMode initialMode, bool useAiRedirect, long requestedAt, Bitmap? editorImage = null)
     {
         Bitmap? screenshot = null;
+        (Bitmap Image, System.Drawing.Point Location)? capturedCursor = null;
         bool isEditor = editorImage is not null;
         var editorRect = Rectangle.Empty;
         try
@@ -470,12 +471,13 @@ public partial class App
             else
             {
                 var screenshotStarted = PerformanceTrace.Timestamp();
-                bool showCursor = _settingsService!.Settings.ShowCursor;
-                var (bmp, captureBounds) = _settingsService.Settings.OverlayCaptureAllMonitors
-                    ? ScreenCapture.CaptureAllScreensLowLatency(showCursor)
-                    : ScreenCapture.CaptureCurrentScreenLowLatency(showCursor);
+                // The cursor is kept apart from the screenshot so the toolbar can add or remove it.
+                var (bmp, captureBounds) = _settingsService!.Settings.OverlayCaptureAllMonitors
+                    ? ScreenCapture.CaptureAllScreensLowLatency(includeCursor: false)
+                    : ScreenCapture.CaptureCurrentScreenLowLatency(includeCursor: false);
                 screenshot = bmp;
                 bounds = captureBounds;
+                capturedCursor = ScreenCapture.TryCaptureCursor(captureBounds);
                 PerformanceTrace.LogIfSlow(
                     "perf.capture.overlay-screenshot",
                     screenshotStarted,
@@ -498,6 +500,20 @@ public partial class App
                 AnnotationStrokeShadow = _settingsService.Settings.AnnotationStrokeShadow,
                 CaptureDockSide = _settingsService.Settings.CaptureDockSide,
                 UiScale = _settingsService.Settings.UiScale
+            };
+            if (capturedCursor is { } cursor)
+            {
+                overlay.SetCapturedCursor(cursor.Image, cursor.Location, _settingsService.Settings.ShowCursor);
+                capturedCursor = null;
+            }
+            overlay.ShowCursorChanged += show =>
+            {
+                // The toolbar button is the Show cursor setting: later captures follow it too.
+                _ = TryPostToAppDispatcher(() =>
+                {
+                    _settingsService!.Settings.ShowCursor = show;
+                    _settingsService.Save();
+                }, DispatcherPriority.Background, "capture.save-show-cursor-post");
             };
             overlay.SetEnabledTools(_settingsService.Settings.EnabledTools);
             overlay.SetToolbarLayout(
@@ -781,6 +797,7 @@ public partial class App
         catch (Exception ex)
         {
             screenshot?.Dispose();
+            capturedCursor?.Image.Dispose();
             editorImage?.Dispose();
             if (!TryPostToAppDispatcher(() =>
             {

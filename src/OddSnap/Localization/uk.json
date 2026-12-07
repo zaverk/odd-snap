@@ -2176,5 +2176,9 @@
   "Press Ctrl+C to copy the image instead.": "Ctrl+C — скопіювати саме зображення.",
   "Image copied": "Зображення скопійовано",
   "Turn on saving screenshots in Settings so Enter can upload them and copy a link.": "Увімкніть збереження знімків у налаштуваннях, щоб Enter завантажував їх і копіював посилання.",
-  "Choose an upload destination in Settings -> Uploads so Enter copies a link.": "Виберіть сервіс завантаження в Налаштування → Завантаження, щоб Enter копіював посилання."
+  "Choose an upload destination in Settings -> Uploads so Enter copies a link.": "Виберіть сервіс завантаження в Налаштування → Завантаження, щоб Enter копіював посилання.",
+  "Undo the cut out to change this.": "Скасуйте вирізання, щоб змінити це.",
+  "The cursor is in the capture.": "Курсор потрапить у знімок.",
+  "The cursor is left out of the capture.": "Курсора в знімку не буде.",
+  "Click to open Settings and install it.": "Натисніть, щоб відкрити налаштування й установити."
 }

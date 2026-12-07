@@ -142,7 +142,18 @@ public sealed partial class RegionOverlayForm
         if ((ModifierKeys & Keys.Shift) != 0) mod |= Native.User32.MOD_SHIFT;
         uint vk = unchecked((uint)(keyCode & Keys.KeyCode));
 
-        if (!_annotationHotkeysByChord.TryGetValue((mod, vk), out var tool) || tool.Mode is null)
+        if (!_annotationHotkeysByChord.TryGetValue((mod, vk), out var tool))
+            return false;
+
+        if (IsCursorTool(tool))
+        {
+            if (!HasCursorToggle || _isTyping)
+                return false;
+            ToggleCapturedCursor();
+            return true;
+        }
+
+        if (tool.Mode is null)
             return false;
 
         SetTool(tool);

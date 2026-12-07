@@ -68,6 +68,7 @@ public sealed partial class RegionOverlayForm
             bool active = _toolbarModes[i] is { } && string.Equals(_toolbarToolIds[i], _activeToolId, StringComparison.OrdinalIgnoreCase);
             if (i == _moreButtonIndex) active = flyoutToolActive;
             if (i == ConfirmButtonIndex) active = true; // the primary action while editing a selection
+            if (_toolbarToolIds[i] == CursorToolId) active = _cursorShown;
             bool hover = _hoveredButton == i;
 
             // Color dot button

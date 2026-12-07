@@ -37,6 +37,8 @@ public sealed record ToolDef(string Id, string Label, char Icon, CaptureMode? Mo
         new("emoji",       "Emoji",        '\uE167', CaptureMode.Emoji,       1),
         new("eraser",      "Eraser",       '\uE28E', CaptureMode.Eraser,      1),
         new("cutout",      "Cut Out",      '\uE16B', CaptureMode.CutOut,      1),
+        // Not a drawing mode: switches the captured mouse cursor in or out of the capture.
+        new("cursor",      "Show cursor",  '\uE8B0', null,                   1),
     };
 
     /// <summary>Toolbar actions that launch a capture flow instead of selecting an overlay mode.</summary>
