@@ -2180,5 +2180,9 @@
   "Undo the cut out to change this.": "Undo the cut out to change this.",
   "The cursor is in the capture.": "The cursor is in the capture.",
   "The cursor is left out of the capture.": "The cursor is left out of the capture.",
-  "Click to open Settings and install it.": "Click to open Settings and install it."
+  "Click to open Settings and install it.": "Click to open Settings and install it.",
+  "Upload last screenshot": "Upload last screenshot",
+  "Nothing to upload": "Nothing to upload",
+  "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.": "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.",
+  "Already uploaded · {0}": "Already uploaded · {0}"
 }

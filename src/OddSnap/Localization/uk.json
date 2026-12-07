@@ -2180,5 +2180,9 @@
   "Undo the cut out to change this.": "Скасуйте вирізання, щоб змінити це.",
   "The cursor is in the capture.": "Курсор потрапить у знімок.",
   "The cursor is left out of the capture.": "Курсора в знімку не буде.",
-  "Click to open Settings and install it.": "Натисніть, щоб відкрити налаштування й установити."
+  "Click to open Settings and install it.": "Натисніть, щоб відкрити налаштування й установити.",
+  "Upload last screenshot": "Завантажити останній знімок",
+  "Nothing to upload": "Нічого завантажувати",
+  "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.": "Спочатку зробіть знімок. Для завантаження потрібні збережені знімки — увімкніть збереження, якщо воно вимкнене.",
+  "Already uploaded · {0}": "Уже завантажено · {0}"
 }

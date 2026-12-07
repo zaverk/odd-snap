@@ -33,6 +33,7 @@ public sealed class TrayIcon : IDisposable
     public event Action? OnQuit;
     public event Action<string>? OnToolRequested;
     public event Action? OnRecentCaptures;
+    public event Action? OnUploadLastCapture;
 
     public TrayIcon(AppSettings? settings = null)
     {
@@ -110,6 +111,8 @@ public sealed class TrayIcon : IDisposable
             else
                 menu.Add(T(tool.Label), HotkeyHint(id), Icon(Helpers.ToolbarLayout.GetActionIcon(id)), () => RequestTool(id));
         }
+        menu.AddSeparator();
+        menu.Add(T("Upload last screenshot"), null, Icon("copy"), () => OnUploadLastCapture?.Invoke());
         menu.AddSeparator();
         menu.Add(T("Settings"), null, Icon("gear"), () => OnSettings?.Invoke());
         menu.Add(T("Recent captures"), null, Icon("folder"), () => OnRecentCaptures?.Invoke());

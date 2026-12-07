@@ -189,6 +189,7 @@ public partial class App
         _trayIcon.OnQuit += () => Shutdown();
         _trayIcon.OnToolRequested += OnTrayToolRequested;
         _trayIcon.OnRecentCaptures += () => ShowRecentCaptures();
+        _trayIcon.OnUploadLastCapture += UploadLastCapture;
     }
 
     private static void WarmDxgiCapture()

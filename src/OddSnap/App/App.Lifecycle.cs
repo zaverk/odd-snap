@@ -134,6 +134,7 @@ public partial class App
         win.LocalizationChanged += localizationHandler;
         win.TraySettingsChanged += traySettingsHandler;
         win.SettingsImported += ApplyImportedSettings;
+        win.HiddenInsteadOfClosed += ScheduleIdleMemoryTrim;
         win.Closed += (_, _) =>
         {
             win.HotkeyChanged -= hotkeyHandler;

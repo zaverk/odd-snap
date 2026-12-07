@@ -67,6 +67,7 @@ public partial class App
                     bool copied = copyRequested
                         && TryCopyCaptureOutputToClipboard(persisted.Output, persisted.FilePath, clipboardPayload, clipboardPrepareError);
                     ResetCapturing();
+                    RememberLastCapture(persisted.FilePath, persisted.HistoryEntry);
 
                     bool willAiRedirect = intent == CaptureFinishIntent.Default && useAiRedirect && persisted.FilePath != null;
                     bool willUpload = !willAiRedirect && intent switch

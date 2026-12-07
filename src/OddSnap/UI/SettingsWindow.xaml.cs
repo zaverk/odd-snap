@@ -86,6 +86,7 @@ public partial class SettingsWindow : Window
     private bool _testUploadInProgress;
     private bool _aiRedirectTestInProgress;
     private bool _isClosed;
+    private bool _allowClose;
     private bool _suppressUploadDestChange;
     private bool _suppressUploadFieldChange;
     private bool _suppressAutoUploadChange;
@@ -179,6 +180,16 @@ public partial class SettingsWindow : Window
 
             _historyResizeTimer.Stop();
             _historyResizeTimer.Start();
+        };
+        // Building this window takes seconds, so closing it only hides it: the tray's
+        // Settings and History then open at once. The app closes it for real on exit.
+        Closing += (_, e) =>
+        {
+            if (_allowClose)
+                return;
+            e.Cancel = true;
+            Hide();
+            HiddenInsteadOfClosed?.Invoke();
         };
         Closed += (_, _) =>
         {
@@ -363,6 +374,16 @@ public partial class SettingsWindow : Window
 
     private static string GetUpscaleModelJobKey(LocalUpscaleEngine engine)
         => $"runtime:upscale-model:{engine}";
+
+    /// <summary>Raised when the close button hides the window instead of closing it.</summary>
+    public event Action? HiddenInsteadOfClosed;
+
+    /// <summary>Really closes the window (on app exit).</summary>
+    public void CloseForShutdown()
+    {
+        _allowClose = true;
+        Close();
+    }
 
     /// <summary>Shows the About page, where updates are checked and installed.</summary>
     public void OpenAboutTab()

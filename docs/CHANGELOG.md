@@ -1,3 +1,5 @@
+- The tray menu has Upload last screenshot: it uploads your latest screenshot (for example one copied with Ctrl+C) and copies the link, or copies the existing link if it was already uploaded.
+- Settings and History open instantly from the tray after the first time: closing Settings now hides it instead of rebuilding it each time.
 - Updates come from this fork: every commit on main is released automatically, and clicking Update available opens Settings at About to install it.
 - Fixed the Show cursor tool not changing the frozen screen until something else was drawn.
 - A finished selection opens with the Arrow tool ready, so you can draw inside it at once. Drag anywhere outside the selection to stretch the nearest edge or corner.

@@ -2180,5 +2180,9 @@
   "Undo the cut out to change this.": "Отмените вырезание, чтобы изменить это.",
   "The cursor is in the capture.": "Курсор попадёт в снимок.",
   "The cursor is left out of the capture.": "Курсора в снимке не будет.",
-  "Click to open Settings and install it.": "Нажмите, чтобы открыть настройки и установить."
+  "Click to open Settings and install it.": "Нажмите, чтобы открыть настройки и установить.",
+  "Upload last screenshot": "Загрузить последний скриншот",
+  "Nothing to upload": "Нечего загружать",
+  "Take a screenshot first. Uploading needs saved screenshots, so turn on saving if it is off.": "Сначала сделайте скриншот. Для загрузки нужны сохранённые скриншоты — включите сохранение, если оно выключено.",
+  "Already uploaded · {0}": "Уже загружен · {0}"
 }
