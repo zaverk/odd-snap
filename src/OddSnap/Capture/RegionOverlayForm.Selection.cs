@@ -6,8 +6,8 @@ using OddSnap.Models;
 namespace OddSnap.Capture;
 
 /// <summary>
-/// Changing what is already drawn. The Select tool picks anything. The other tools pick up what is right under the
-/// mouse, and draw everywhere else. Ctrl picks like the Select tool, and Alt always draws.
+/// Changing what is already drawn: only with the Select tool, which picks anything. The other tools always draw,
+/// even over an existing drawing.
 /// </summary>
 public sealed partial class RegionOverlayForm
 {
@@ -18,6 +18,9 @@ public sealed partial class RegionOverlayForm
         !_isTyping && _selectedAnnotationIndex >= 0 && _selectedAnnotationIndex < _drawings.Count && ToolDef.IsAnnotationTool(_mode) ? _drawings[_selectedAnnotationIndex] : null;
 
     private Annotation? PickedDrawing => _pickedByHand ? SelectedDrawing : null;
+
+    /// <summary>The drawing that shows handles and can be moved, resized, turned or deleted: only with the Select tool.</summary>
+    private Annotation? HandledDrawing => _mode == CaptureMode.Select ? SelectedDrawing : null;
 
     private void Deselect()
     {
@@ -95,7 +98,7 @@ public sealed partial class RegionOverlayForm
 
     private void PaintSelectedDrawing(Graphics g)
     {
-        if (SelectedDrawing is not { } selected)
+        if (HandledDrawing is not { } selected)
             return;
 
         var drawing = _selectPreviewAnnotation ?? selected;
@@ -113,7 +116,7 @@ public sealed partial class RegionOverlayForm
 
     private int GetSelectHandle(Point p)
     {
-        if (SelectedDrawing is not { } drawing)
+        if (HandledDrawing is not { } drawing)
             return -1;
 
         if (IsOnRotateHandle(drawing, p))
@@ -137,17 +140,18 @@ public sealed partial class RegionOverlayForm
             return Cursors.Hand;
         if (handle >= 0)
             return HasEnds(SelectedDrawing!) || IsTurned(SelectedDrawing!) ? Cursors.SizeAll : handle is 0 or 3 ? Cursors.SizeNWSE : Cursors.SizeNESW;
-        if (SelectedDrawing is { } selected && IsOnDrawing(selected, p))
+        if (_mode != CaptureMode.Select)
+            return null;
+        if (HandledDrawing is { } selected && IsOnDrawing(selected, p))
             return Cursors.SizeAll;
-        if (_mode == CaptureMode.Select)
-            return HitTestAnnotation(p) >= 0 ? Cursors.Hand : Cursors.Default;
-        return ToolDef.IsAnnotationTool(_mode) && MouseButtons == MouseButtons.None && ((ModifierKeys & Keys.Control) != 0 ? HitTestAnnotation(p) : HitTestForTool(p)) >= 0 ? Cursors.Hand : null;
+        return HitTestAnnotation(p) >= 0 ? Cursors.Hand : Cursors.Default;
     }
 
     /// <summary>Starts moving or resizing when the mouse is on something that can be. False: the tool draws as usual.</summary>
     private bool TryBeginChangingDrawing(Point p, int clicks)
     {
-        if (_isTyping || !ToolDef.IsAnnotationTool(_mode))
+        // Only the Select tool changes drawings; every other tool draws.
+        if (_isTyping || _mode != CaptureMode.Select)
             return false;
 
         int handle = GetSelectHandle(p);
@@ -167,11 +171,7 @@ public sealed partial class RegionOverlayForm
             return true;
         }
 
-        bool select = _mode == CaptureMode.Select;
-        int hit = select || (ModifierKeys & Keys.Control) != 0
-            ? HitTestAnnotation(p)
-            : SelectedDrawing is { } last && IsOnDrawing(last, p) && (ModifierKeys & Keys.Alt) == 0 ? _selectedAnnotationIndex
-            : HitTestForTool(p);
+        int hit = HitTestAnnotation(p);
         if (hit < 0)
         {
             if (SelectedDrawing is not null)
@@ -180,7 +180,7 @@ public sealed partial class RegionOverlayForm
                 Invalidate();
             }
 
-            return select;
+            return true;
         }
 
         if (clicks == 2 && _drawings[hit] is TextAnnotation text)
@@ -459,7 +459,7 @@ public sealed partial class RegionOverlayForm
     /// <summary>Arrow keys move the selected drawing, Ctrl+D copies it, Delete removes it.</summary>
     private bool HandleSelectedDrawingKey(KeyEventArgs e)
     {
-        if (SelectedDrawing is not { } selected)
+        if (HandledDrawing is not { } selected)
             return false;
 
         int step = e.Shift ? 10 : 1;

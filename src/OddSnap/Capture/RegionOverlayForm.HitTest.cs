@@ -9,9 +9,6 @@ public sealed partial class RegionOverlayForm
 {
     private const int GrabReach = 8;
 
-    /// <summary>Tighter than with the Select tool, so there is still room to draw right next to something.</summary>
-    private const int ToolGrabReach = 5;
-
     /// <summary>What a drawing covers on screen, turned boxes included.</summary>
     private Rectangle GetAnnotationBounds(Annotation drawing) =>
         IsTurned(drawing) ? TurnedBounds(GetUnturnedBounds(drawing), drawing.Rotation) : GetUnturnedBounds(drawing);
@@ -88,36 +85,6 @@ public sealed partial class RegionOverlayForm
         }
 
         return best;
-    }
-
-    /// <summary>
-    /// The drawing a tool picks up instead of drawing over it, or -1. Only on its line or edge: inside a box, on a
-    /// photo or on a highlight is where people draw.
-    /// </summary>
-    private int HitTestForTool(Point p)
-    {
-        // Pens cross their own lines all the time.
-        if (_mode is CaptureMode.Draw or CaptureMode.CutOut || (ModifierKeys & Keys.Alt) != 0)
-            return -1;
-
-        // These are often put on the corner or edge of something.
-        bool stamping = _mode is CaptureMode.StepNumber or CaptureMode.Emoji or CaptureMode.Magnifier or CaptureMode.Text;
-        for (int i = _drawings.Count - 1; i >= 0; i--)
-        {
-            var drawing = _drawings[i];
-            bool hit = drawing switch
-            {
-                StepNumberAnnotation or EmojiAnnotation or MagnifierAnnotation or TextAnnotation => IsOnDrawing(drawing, p),
-                _ when stamping => false,
-                ArrowAnnotation or CurvedArrowAnnotation or LineAnnotation or RulerAnnotation or DrawStroke => IsOnDrawing(drawing, p, ToolGrabReach),
-                CircleShapeAnnotation circle => IsOnDrawing(circle with { Filled = false }, p, ToolGrabReach),
-                _ => IsOnEdge(GetUnturnedBounds(drawing), ToUpright(drawing, p), ToolGrabReach),
-            };
-            if (hit)
-                return i;
-        }
-
-        return -1;
     }
 
     private static bool IsOnEdge(Rectangle rect, Point p, int reach)
