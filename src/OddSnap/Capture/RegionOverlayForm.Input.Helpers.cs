@@ -179,6 +179,7 @@ public sealed partial class RegionOverlayForm
 
         _isSelectDragging = false;
         _isSelectResizing = false;
+        _isSelectRotating = false;
         _selectResizeHandle = -1;
         _selectPreviewAnnotation = null;
         _selectResizeOriginalAnnotation = null;

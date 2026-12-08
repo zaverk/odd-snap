@@ -345,7 +345,7 @@ public sealed partial class RegionOverlayForm
             if (newHover != _emojiHovered) { _emojiHovered = newHover; toolbarDirty = true; }
         }
 
-        if (_textSelecting || _textDragging || _textResizing || _isSelectDragging || _isSelectResizing)
+        if (_textSelecting || _textDragging || _textResizing || _isSelectDragging || _isSelectResizing || _isSelectRotating)
             ClearCrosshairGuides();
         else
             UpdateCrosshairGuides(_lastCursorPos);

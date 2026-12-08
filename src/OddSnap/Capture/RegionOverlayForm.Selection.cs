@@ -85,8 +85,10 @@ public sealed partial class RegionOverlayForm
             case CurvedArrowAnnotation { Points.Count: > 1 } a: return [a.Points[0], a.Points[^1]];
         }
 
-        var frame = Rectangle.Inflate(GetAnnotationBounds(drawing), 4, 4);
-        return [new(frame.X, frame.Y), new(frame.Right - 1, frame.Y), new(frame.X, frame.Bottom - 1), new(frame.Right - 1, frame.Bottom - 1)];
+        var frame = GetSelectionFrame(drawing);
+        PointF[] corners = [new(frame.X, frame.Y), new(frame.Right - 1, frame.Y), new(frame.X, frame.Bottom - 1), new(frame.Right - 1, frame.Bottom - 1)];
+        float rotation = FrameRotation(drawing);
+        return rotation == 0f ? corners : corners.Select(corner => Turn(corner, Middle(frame), rotation)).ToArray();
     }
 
     private static bool HasEnds(Annotation drawing) => drawing is ArrowAnnotation or LineAnnotation or RulerAnnotation or CurvedArrowAnnotation;
@@ -97,8 +99,14 @@ public sealed partial class RegionOverlayForm
             return;
 
         var drawing = _selectPreviewAnnotation ?? selected;
-        if (!HasEnds(drawing) && GetAnnotationBounds(drawing) is { Width: > 0, Height: > 0 } bounds)
-            SelectionFrameRenderer.DrawRectangle(g, Rectangle.Inflate(bounds, 4, 4), fill: false);
+        if (!HasEnds(drawing) && GetUnturnedBounds(drawing) is { Width: > 0, Height: > 0 } bounds)
+        {
+            if (IsTurned(drawing))
+                RenderTurned(g, drawing, (canvas, _) => SelectionFrameRenderer.DrawRectangle(canvas, Rectangle.Inflate(bounds, 4, 4), fill: false));
+            else
+                SelectionFrameRenderer.DrawRectangle(g, Rectangle.Inflate(bounds, 4, 4), fill: false);
+        }
+        PaintRotateHandle(g, drawing);
         foreach (var handle in GetHandles(drawing))
             WindowsHandleRenderer.Paint(g, WindowsHandleRenderer.CenteredAt(handle));
     }
@@ -107,6 +115,9 @@ public sealed partial class RegionOverlayForm
     {
         if (SelectedDrawing is not { } drawing)
             return -1;
+
+        if (IsOnRotateHandle(drawing, p))
+            return RotateHandle;
 
         var handles = GetHandles(drawing);
         // The last one first: it is the tip of an arrow, which matters most on a short one.
@@ -122,8 +133,10 @@ public sealed partial class RegionOverlayForm
     private Cursor? GetSelectionCursor(Point p)
     {
         int handle = GetSelectHandle(p);
+        if (handle == RotateHandle)
+            return Cursors.Hand;
         if (handle >= 0)
-            return HasEnds(SelectedDrawing!) ? Cursors.SizeAll : handle is 0 or 3 ? Cursors.SizeNWSE : Cursors.SizeNESW;
+            return HasEnds(SelectedDrawing!) || IsTurned(SelectedDrawing!) ? Cursors.SizeAll : handle is 0 or 3 ? Cursors.SizeNWSE : Cursors.SizeNESW;
         if (SelectedDrawing is { } selected && IsOnDrawing(selected, p))
             return Cursors.SizeAll;
         if (_mode == CaptureMode.Select)
@@ -138,11 +151,18 @@ public sealed partial class RegionOverlayForm
             return false;
 
         int handle = GetSelectHandle(p);
+        if (handle == RotateHandle)
+        {
+            BeginRotating(SelectedDrawing!, p);
+            BeginChange(p);
+            return true;
+        }
+
         if (handle >= 0)
         {
             _isSelectResizing = true;
             _selectResizeHandle = handle;
-            _selectHandleBounds = GetAnnotationBounds(SelectedDrawing!);
+            _selectHandleBounds = GetUnturnedBounds(SelectedDrawing!);
             BeginChange(p);
             return true;
         }
@@ -195,17 +215,24 @@ public sealed partial class RegionOverlayForm
 
     private bool ContinueChangingDrawing(Point p)
     {
-        if (!(_isSelectResizing || _isSelectDragging) || _selectResizeOriginalAnnotation is not { } original)
+        if (!(_isSelectResizing || _isSelectDragging || _isSelectRotating) || _selectResizeOriginalAnnotation is not { } original)
             return false;
 
         ClearCrosshairGuides();
         var current = _selectPreviewAnnotation ?? original;
         var before = GetAnnotationBounds(current);
         Annotation next;
-        if (_isSelectResizing)
+        if (_isSelectRotating)
         {
             SetSnapGuides(false, false);
-            next = HasEnds(original) ? MoveEnd(original, _selectResizeHandle, p) : ResizeFromCorner(original, p);
+            next = RotateTo(original, p);
+        }
+        else if (_isSelectResizing)
+        {
+            SetSnapGuides(false, false);
+            next = HasEnds(original) ? MoveEnd(original, _selectResizeHandle, p)
+                : IsTurned(original) ? ResizeTurnedFromCorner(original, p)
+                : ResizeFromCorner(original, p);
         }
         else
         {
@@ -220,7 +247,9 @@ public sealed partial class RegionOverlayForm
         if (!ReferenceEquals(next, current))
         {
             _selectPreviewAnnotation = next;
-            InvalidateLiveTransform(before, GetAnnotationBounds(next));
+            InvalidateLiveTransform(
+                Rectangle.Union(before, GetRotateHandleExtent(current)),
+                Rectangle.Union(GetAnnotationBounds(next), GetRotateHandleExtent(next)));
         }
 
         return true;
@@ -228,11 +257,11 @@ public sealed partial class RegionOverlayForm
 
     private bool EndChangingDrawing()
     {
-        if (!_isSelectResizing && !_isSelectDragging)
+        if (!_isSelectResizing && !_isSelectDragging && !_isSelectRotating)
             return false;
 
         var (original, changed) = (_selectResizeOriginalAnnotation, _selectPreviewAnnotation);
-        _isSelectResizing = _isSelectDragging = false;
+        _isSelectResizing = _isSelectDragging = _isSelectRotating = false;
         _selectResizeHandle = -1;
         _selectResizeOriginalAnnotation = _selectPreviewAnnotation = null;
         _renderSkipIndex = -1;

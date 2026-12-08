@@ -35,6 +35,9 @@ public abstract record Annotation
     /// <summary>Which wobble, so it looks the same every time.</summary>
     public int Seed { get; init; }
 
+    /// <summary>Degrees clockwise around its middle, for boxes, circles, text, emoji and pictures.</summary>
+    public float Rotation { get; init; }
+
     [JsonIgnore]
     public float Thickness => Weight * Scale;
 }

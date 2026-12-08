@@ -87,6 +87,17 @@ public sealed partial class RegionOverlayForm
 
     private void RenderAnnotationTo(Graphics g, Annotation entry)
     {
+        if (IsTurned(entry))
+        {
+            RenderTurned(g, entry, RenderUprightAnnotationTo);
+            return;
+        }
+
+        RenderUprightAnnotationTo(g, entry);
+    }
+
+    private void RenderUprightAnnotationTo(Graphics g, Annotation entry)
+    {
         switch (entry)
         {
             case EraserFill ef:

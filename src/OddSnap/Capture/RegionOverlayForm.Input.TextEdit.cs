@@ -44,7 +44,7 @@ public sealed partial class RegionOverlayForm
         _editedText = null;
         _drawings.Insert(index, old);
         if (text is not null)
-            text = text with { Scale = old.Scale };
+            text = text with { Scale = old.Scale, Rotation = old.Rotation };
         if (text != old)
         {
             RememberState();
