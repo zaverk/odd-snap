@@ -26,6 +26,11 @@ public partial class App
         bool isPostInstall = e.Args.Any(a => a.Equals("--post-install", StringComparison.OrdinalIgnoreCase));
         bool openSettingsOnStartup = e.Args.Any(a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase) || a.Equals("/settings", StringComparison.OrdinalIgnoreCase));
 
+        // Windows may start OddSnap twice at sign-in (the startup entry plus an old Startup-folder
+        // shortcut). A second automatic start must leave the running copy alone, not open Settings.
+        bool isAutostart = e.Args.Any(a => a.Equals(UninstallService.AutostartArgument, StringComparison.OrdinalIgnoreCase))
+            || (e.Args.Length == 0 && Environment.TickCount64 < (long)TimeSpan.FromMinutes(3).TotalMilliseconds);
+
         _mutex = new Mutex(false, "OddSnapScreenshotTool_SingleInstance");
         bool acquired;
         try
@@ -40,6 +45,13 @@ public partial class App
         _ownsMutex = acquired;
         if (!acquired)
         {
+            if (isAutostart)
+            {
+                base.OnStartup(e);
+                Shutdown();
+                return;
+            }
+
             SingleInstanceActivationService.TryActivateExisting(
                 SingleInstanceActivationRequest.OpenSettings,
                 TimeSpan.FromMilliseconds(800));

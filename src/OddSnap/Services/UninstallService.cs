@@ -94,7 +94,7 @@ public static class UninstallService
     internal static bool BelongsToThisCopyOrIsStale(string? registeredExe, string? runningExe = null)
     {
         runningExe ??= Environment.ProcessPath;
-        var target = registeredExe?.Trim().Trim('"');
+        var target = ExtractStartupExe(registeredExe);
         if (string.IsNullOrWhiteSpace(target))
             return true;
 
@@ -110,6 +110,22 @@ public static class UninstallService
         {
             return false;
         }
+    }
+
+    public const string AutostartArgument = "--autostart";
+
+    // The startup command is "<exe>" --autostart; older versions wrote only the quoted path.
+    internal static string? ExtractStartupExe(string? command)
+    {
+        var text = command?.Trim();
+        if (string.IsNullOrEmpty(text))
+            return null;
+        if (text[0] == '"')
+        {
+            int end = text.IndexOf('"', 1);
+            return end > 0 ? text.Substring(1, end - 1) : text.Trim('"');
+        }
+        return text;
     }
 
     private static string GetStartMenuShortcutPath() => Path.Combine(
@@ -265,7 +281,7 @@ public static class UninstallService
         if (string.IsNullOrWhiteSpace(exe))
             throw new InvalidOperationException("OddSnap could not resolve its executable path for startup.");
 
-        key.SetValue("OddSnap", $"\"{exe}\"", RegistryValueKind.String);
+        key.SetValue("OddSnap", $"\"{exe}\" {AutostartArgument}", RegistryValueKind.String);
     }
 
     public static void RemoveAppData()

@@ -1,3 +1,5 @@
+- History cards have Copy and Upload buttons next to the more button, so you don't have to open the menu.
+- Settings no longer open on their own when Windows starts OddSnap twice at sign-in.
 - Only the Select tool moves, resizes, turns and deletes drawings, and only the drawing you pick shows its handles; the other tools always draw, even over an existing drawing.
 - With the Select tool, turn the picked drawing with the round handle above it. Hold Shift to turn in steps of 15 degrees. Lines, arrows and pen strokes turn their points; boxes, circles, text, emoji and pictures stay turned when you move or resize them.
 - Includes everything from OddSnap 0.10.2: the editor in its own window, the sticker editor, hiding private info, pinning captures on top, backgrounds, recording tools, Updates and dependencies, and the Windows 11 look. FFmpeg installs from Recording settings or the message before a recording.

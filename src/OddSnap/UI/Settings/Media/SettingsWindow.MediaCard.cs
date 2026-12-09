@@ -88,9 +88,6 @@ public partial class SettingsWindow
             BorderThickness = new Thickness(1),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 8, 8, 0),
-            Opacity = 0,
-            IsHitTestVisible = true,
             Focusable = true,
             ToolTip = "Open history item actions",
             FocusVisualStyle = null,
@@ -104,6 +101,7 @@ public partial class SettingsWindow
         AutomationProperties.SetHelpText(actionMenuBtn, "Press Enter or Space to open this history item's actions.");
 
         var actionMenu = CreateCardActionMenu();
+        MenuItem? uploadItem = null;
         var hasUploadUrl = !string.IsNullOrWhiteSpace(vm.Entry.UploadUrl);
         actionMenu.Items.Add(CreateCardActionMenuItem(GetHistoryCopyMenuLabel(vm.Entry), () =>
         {
@@ -122,7 +120,7 @@ public partial class SettingsWindow
         {
             var uploadInProgress = IsHistoryUploadInProgress(vm.Entry.FilePath);
             var uploadHelpText = GetHistoryUploadMenuHelpText(vm.Entry, uploadInProgress);
-            MenuItem? uploadItem = null;
+            uploadItem = null;
             uploadItem = CreateCardActionMenuItem(GetHistoryUploadMenuLabel(vm.Entry, uploadInProgress), () =>
             {
                 suppressOpenAction = true;
@@ -200,11 +198,38 @@ public partial class SettingsWindow
         }, "Delete"));
 
         actionMenuBtn.ContextMenu = actionMenu;
+
+        // Quick buttons beside "More": copy and upload without opening the menu.
+        var cardButtons = new StackPanel
+        {
+            Orientation = System.Windows.Controls.Orientation.Horizontal,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 8, 8, 0),
+            Opacity = 0,
+        };
+        cardButtons.Children.Add(CreateCardQuickButton("", GetHistoryCopyMenuLabel(vm.Entry), () =>
+        {
+            suppressOpenAction = true;
+            copyAction();
+        }));
+        if (uploadItem is not null)
+        {
+            var uploadBtn = CreateCardQuickButton("", GetHistoryUploadMenuLabel(vm.Entry, IsHistoryUploadInProgress(vm.Entry.FilePath)), () =>
+            {
+                suppressOpenAction = true;
+                if (IsHistoryUploadInProgress(vm.Entry.FilePath))
+                    return;
+                _ = RunHistoryUploadFromMenuAsync(vm, uploadItem);
+            });
+            cardButtons.Children.Add(uploadBtn);
+        }
+        cardButtons.Children.Add(actionMenuBtn);
         var buttonPlacement = actionMenu.Placement;
         void OpenActionMenu()
         {
             suppressOpenAction = true;
-            actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
+            cardButtons.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
             actionMenu.PlacementTarget = actionMenuBtn;
             actionMenu.Placement = buttonPlacement;
             actionMenu.IsOpen = true;
@@ -225,17 +250,17 @@ public partial class SettingsWindow
         };
         actionMenuBtn.GotKeyboardFocus += (_, _) =>
         {
-            actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
+            cardButtons.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
         };
         actionMenuBtn.LostKeyboardFocus += (_, _) =>
         {
             if (!actionMenu.IsOpen)
-                actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(0, 120, Motion.SmoothOut));
+                cardButtons.BeginAnimation(OpacityProperty, Motion.To(0, 120, Motion.SmoothOut));
         };
         actionMenu.Closed += (_, _) =>
         {
-            if (!actionMenuBtn.IsKeyboardFocusWithin && !actionMenuBtn.IsMouseOver)
-                actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(0, 120, Motion.SmoothOut));
+            if (!cardButtons.IsKeyboardFocusWithin && !cardButtons.IsMouseOver)
+                cardButtons.BeginAnimation(OpacityProperty, Motion.To(0, 120, Motion.SmoothOut));
         };
 
         var selectionBadge = CreateSelectionBadge(vm.IsSelected);
@@ -248,7 +273,7 @@ public partial class SettingsWindow
         var imgContainer = new Grid();
         imgContainer.Children.Add(img);
         imgContainer.Children.Add(selectionBadge);
-        imgContainer.Children.Add(actionMenuBtn);
+        imgContainer.Children.Add(cardButtons);
         Grid.SetRow(imgContainer, 0);
         root.Children.Add(imgContainer);
 
@@ -300,7 +325,7 @@ public partial class SettingsWindow
         card.MouseEnter += (s, _) =>
         {
             SetCardHot(true);
-            actionMenuBtn.BeginAnimation(OpacityProperty,
+            cardButtons.BeginAnimation(OpacityProperty,
                 Motion.To(1, 150, Motion.SmoothOut));
         };
         card.MouseLeave += (s, _) =>
@@ -310,14 +335,14 @@ public partial class SettingsWindow
 
             if (!card.IsKeyboardFocusWithin && !actionMenu.IsOpen)
             {
-                actionMenuBtn.BeginAnimation(OpacityProperty,
+                cardButtons.BeginAnimation(OpacityProperty,
                     Motion.To(0, 150, Motion.SmoothOut));
             }
         };
         card.GotKeyboardFocus += (_, _) =>
         {
             SetCardHot(true);
-            actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
+            cardButtons.BeginAnimation(OpacityProperty, Motion.To(1, 100, Motion.SmoothOut));
         };
         card.LostKeyboardFocus += (_, _) =>
         {
@@ -326,7 +351,7 @@ public partial class SettingsWindow
 
             SetCardHot(false);
             if (!card.IsMouseOver)
-                actionMenuBtn.BeginAnimation(OpacityProperty, Motion.To(0, 120, Motion.SmoothOut));
+                cardButtons.BeginAnimation(OpacityProperty, Motion.To(0, 120, Motion.SmoothOut));
         };
 
         void ActivateCard(RoutedEventArgs e)
@@ -415,6 +440,49 @@ public partial class SettingsWindow
     {
         if (System.Windows.Application.Current is not App app || !app.TryOpenEditor(entry))
             OpenFileWithDefaultApp(entry.FilePath);
+    }
+
+    private static Border CreateCardQuickButton(string glyph, string label, Action onClick)
+    {
+        var icon = new TextBlock
+        {
+            Text = glyph,
+            FontFamily = new System.Windows.Media.FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets"),
+            FontSize = 16,
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        icon.SetResourceReference(TextBlock.ForegroundProperty, "TextFillColorPrimaryBrush");
+        var button = new Border
+        {
+            Width = 32,
+            Height = 32,
+            CornerRadius = new CornerRadius(4),
+            BorderThickness = new Thickness(1),
+            Margin = new Thickness(0, 0, 4, 0),
+            Focusable = true,
+            FocusVisualStyle = null,
+            ToolTip = label,
+            Child = icon
+        };
+        button.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        button.SetResourceReference(Border.BorderBrushProperty, "ControlStrokeColorDefaultBrush");
+        button.MouseEnter += (_, _) => button.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorTertiaryBrush");
+        button.MouseLeave += (_, _) => button.SetResourceReference(Border.BackgroundProperty, "SolidBackgroundFillColorQuarternaryBrush");
+        AutomationProperties.SetName(button, label);
+        button.PreviewMouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            onClick();
+        };
+        button.KeyDown += (_, e) =>
+        {
+            if (!IsHistoryCardActivationKey(e))
+                return;
+            e.Handled = true;
+            onClick();
+        };
+        return button;
     }
 
     private async Task RunHistoryUploadFromMenuAsync(HistoryItemVM vm, MenuItem uploadItem)
