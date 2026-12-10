@@ -1,3 +1,4 @@
+- New app icon: a photo frame. It shows on the taskbar, in the tray, in the installer and in Settings.
 - History cards have Copy and Upload buttons next to the more button, so you don't have to open the menu.
 - Settings no longer open on their own when Windows starts OddSnap twice at sign-in.
 - Only the Select tool moves, resizes, turns and deletes drawings, and only the drawing you pick shows its handles; the other tools always draw, even over an existing drawing.
