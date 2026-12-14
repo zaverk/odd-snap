@@ -19,7 +19,7 @@ public sealed class DrawingTests
         new LineAnnotation(new(3, 3), new(9, 9), Color.Green),
         new RulerAnnotation(new(3, 3), new(9, 9)),
         new DrawStroke([new(1, 1), new(2, 2)], Color.Black),
-        new BlurRect(new(1, 2, 30, 40)) { Scale = 1.5f },
+        new BlurRect(new(1, 2, 30, 40)) { Scale = 1.5f, Inverted = true },
         new SpotlightAnnotation(new(1, 2, 30, 40)),
         new HighlightAnnotation(new(1, 2, 30, 40), Color.Yellow),
         new RectShapeAnnotation(new(1, 2, 30, 40), Color.Red, Filled: true),
@@ -63,6 +63,7 @@ public sealed class DrawingTests
                 case DrawStroke stroke: Assert.Equal(((DrawStroke)document.Drawings[i]).Points, stroke.Points); break;
                 case ImageAnnotation image: Assert.Equal(Color.Orange.ToArgb(), image.Picture.GetPixel(3, 3).ToArgb()); break;
                 case ArrowAnnotation arrow: Assert.Equal((Color.Red.ToArgb(), 2f, true, 7), (arrow.Color.ToArgb(), arrow.Weight, arrow.HandDrawn, arrow.Seed)); break;
+                case BlurRect blur: Assert.True(blur.Inverted); break;
                 case TextAnnotation text: Assert.Equal(("Hi \"there\"", TextBackgroundStyle.Light), (text.Text, text.BackgroundStyle)); break;
             }
         }

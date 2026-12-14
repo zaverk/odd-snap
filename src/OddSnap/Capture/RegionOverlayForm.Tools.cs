@@ -105,7 +105,7 @@ public sealed partial class RegionOverlayForm
                     g.FillRectangle(brush, ef.Rect);
                 break;
             case BlurRect br:
-                PaintBlurRect(g, br.Rect, br.Scale);
+                PaintBlurArea(g, br);
                 break;
             case BlackoutRect bo:
                 PaintBlackout(g, bo.Rect);
@@ -217,20 +217,55 @@ public sealed partial class RegionOverlayForm
         if (blur.Rect.Width <= 0 || blur.Rect.Height <= 0)
             return;
 
-        using var drawRegion = new Region(blur.Rect);
+        using var area = GetBlurRegion(blur);
+        using var drawRegion = area.Clone();
         drawRegion.Exclude(paintedBlurRegion);
 
         var state = g.Save();
         try
         {
             g.SetClip(drawRegion, CombineMode.Replace);
-            PaintBlurRect(g, blur.Rect, blur.Scale);
+            PaintBlurRect(g, blur.Inverted ? CanvasRect : blur.Rect, blur.Scale);
         }
         finally
         {
             g.Restore(state);
         }
 
-        paintedBlurRegion.Union(blur.Rect);
+        paintedBlurRegion.Union(area);
+    }
+
+    private Rectangle CanvasRect => new(0, 0, _bmpW, _bmpH);
+
+    /// <summary>What a blur covers: its rectangle, or everything else when it is inverted (Alt while dragging).</summary>
+    private Region GetBlurRegion(BlurRect blur)
+    {
+        if (!blur.Inverted)
+            return new Region(blur.Rect);
+
+        var region = new Region(CanvasRect);
+        region.Exclude(blur.Rect);
+        return region;
+    }
+
+    private void PaintBlurArea(Graphics g, BlurRect blur)
+    {
+        if (!blur.Inverted)
+        {
+            PaintBlurRect(g, blur.Rect, blur.Scale);
+            return;
+        }
+
+        using var area = GetBlurRegion(blur);
+        var state = g.Save();
+        try
+        {
+            g.SetClip(area, CombineMode.Intersect);
+            PaintBlurRect(g, CanvasRect, blur.Scale);
+        }
+        finally
+        {
+            g.Restore(state);
+        }
     }
 }

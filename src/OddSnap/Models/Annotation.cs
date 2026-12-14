@@ -43,7 +43,11 @@ public abstract record Annotation
 }
 
 public sealed record DrawStroke(List<Point> Points, Color Color) : Annotation;
-public sealed record BlurRect(Rectangle Rect) : Annotation;
+public sealed record BlurRect(Rectangle Rect) : Annotation
+{
+    /// <summary>Blurs everything except Rect instead of Rect itself.</summary>
+    public bool Inverted { get; init; }
+}
 public sealed record BlackoutRect(Rectangle Rect) : Annotation;
 /// <summary>Everything outside the spotlights is darkened.</summary>
 public sealed record SpotlightAnnotation(Rectangle Rect) : Annotation;

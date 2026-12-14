@@ -81,7 +81,8 @@ public sealed partial class RegionOverlayForm
     /// <summary>Repaints everything when a small change on the canvas shows elsewhere: zoomed in, or around a spotlight.</summary>
     private new void Invalidate(Rectangle area)
     {
-        if (IsEditorZoomed || _selectPreviewAnnotation is SpotlightAnnotation || _isBlurring && _mode == CaptureMode.Spotlight)
+        if (IsEditorZoomed || _selectPreviewAnnotation is SpotlightAnnotation or BlurRect { Inverted: true }
+            || _isBlurring && (_mode == CaptureMode.Spotlight || _mode == CaptureMode.Blur && IsShapeFillModifierDown))
             base.Invalidate();
         else
             base.Invalidate(area);

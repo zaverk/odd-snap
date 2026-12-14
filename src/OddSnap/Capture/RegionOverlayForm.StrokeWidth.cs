@@ -201,6 +201,13 @@ public sealed partial class RegionOverlayForm
 
     private void OnShapeFillModifierChanged()
     {
+        // Alt turns a blur inside out: everything but the dragged area is blurred.
+        if (_isBlurring && _mode == CaptureMode.Blur)
+        {
+            Invalidate(ClientRectangle);
+            return;
+        }
+
         if (!_isRectShapeDragging && !_isCircleShapeDragging)
             return;
 

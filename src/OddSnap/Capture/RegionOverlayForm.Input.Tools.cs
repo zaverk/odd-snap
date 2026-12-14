@@ -614,9 +614,9 @@ public sealed partial class RegionOverlayForm
                     {
                         CaptureMode.Blackout => new BlackoutRect(blurRect),
                         CaptureMode.Spotlight => new SpotlightAnnotation(blurRect),
-                        _ => new BlurRect(blurRect),
+                        _ => new BlurRect(blurRect) { Inverted = IsShapeFillModifierDown },
                     });
-                Invalidate(_mode == CaptureMode.Spotlight ? ClientRectangle : InflateForRepaint(blurRect));
+                Invalidate(_mode == CaptureMode.Spotlight || _mode == CaptureMode.Blur ? ClientRectangle : InflateForRepaint(blurRect));
                 break;
             case CaptureMode.Eraser when _isEraserDragging:
                 _isEraserDragging = false;

@@ -33,7 +33,7 @@ public sealed partial class RegionOverlayForm
         {
             var pr = NormRect(_blurStart, cursorPoint);
             if (pr.Width > 2 && pr.Height > 2)
-                PaintBlurRect(g, pr);
+                PaintBlurArea(g, new BlurRect(pr) { Inverted = IsShapeFillModifierDown });
         }
         if (_mode == CaptureMode.Blackout && _isBlurring)
             PaintBlackout(g, NormRect(_blurStart, cursorPoint));
